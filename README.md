@@ -6,6 +6,7 @@ Claude Desktop extension (MCP Bundle, `.mcpb`) that runs **Docling locally** to 
 - `document_to_markdown(path)` → writes `file.md` next to the PDF/PNG/JPG
 - `markdown_to_xml(markdown_path)` → writes `file.xml`
 - `document_to_xml(path)` → both steps
+- `xml_to_pdf(xml_path)` → writes `file.rebuilt.pdf` (layout in `src/renderer.py`, placeholder until the schema lands)
 
 ## Choices
 - **MCPB, `server.type: "uv"`** (manifest 0.4): Claude Desktop installs the Python deps itself from `pyproject.toml`, so we don't ship docling/torch inside the bundle.
