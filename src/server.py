@@ -43,12 +43,6 @@ def markdown_to_xml(markdown_path: str) -> str:
     return str(xml)
 
 
-@mcp.tool()
-def document_to_xml(path: str) -> str:
-    """Convert a local PDF, PNG or JPG to Markdown, then to XML. Returns the XML file path."""
-    return markdown_to_xml(document_to_markdown(path))
-
-
 
 @mcp.tool()
 def xml_to_pdf(xml_path: str) -> str:
@@ -57,6 +51,15 @@ def xml_to_pdf(xml_path: str) -> str:
     out = xml.with_suffix(".rebuilt.pdf")  # never overwrite the source PDF
     render(xml.read_text(encoding="utf-8"), str(out))
     return str(out)
+
+
+
+@mcp.tool()
+def rebuild_pdf(path: str) -> str:
+    """Full pipeline for a local PDF, PNG or JPG: Markdown -> XML -> rebuilt PDF. Returns all three output paths."""
+    md = document_to_markdown(path)
+    xml = markdown_to_xml(md)
+    return f"markdown: {md}\nxml: {xml}\npdf: {xml_to_pdf(xml)}"
 
 
 if __name__ == "__main__":

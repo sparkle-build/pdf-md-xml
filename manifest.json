@@ -17,8 +17,8 @@
   "tools": [
     { "name": "document_to_markdown", "description": "Convert a local PDF, PNG or JPG to Markdown with Docling." },
     { "name": "markdown_to_xml", "description": "Extract XML from a Markdown file." },
-    { "name": "document_to_xml", "description": "Run both steps: PDF/PNG/JPG to Markdown to XML." },
-    { "name": "xml_to_pdf", "description": "Rebuild a PDF from an extracted XML file." }
+    { "name": "xml_to_pdf", "description": "Rebuild a PDF from an extracted XML file." },
+    { "name": "rebuild_pdf", "description": "Full pipeline: PDF/PNG/JPG to Markdown to XML to rebuilt PDF." }
   ],
   "compatibility": { "platforms": ["darwin", "win32", "linux"] }
 }
