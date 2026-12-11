@@ -1,9 +1,9 @@
 {
   "manifest_version": "0.4",
   "name": "pdf-md-xml",
-  "display_name": "PDF to Markdown to XML",
+  "display_name": "PDF/Image to Markdown to XML",
   "version": "0.1.0",
-  "description": "Converts local PDFs to Markdown with Docling, then extracts structured XML. Runs entirely on your machine.",
+  "description": "Converts local PDFs and PNG/JPG images to Markdown with Docling, then extracts structured XML. Runs entirely on your machine.",
   "author": { "name": "manav" },
   "license": "MIT",
   "server": {
@@ -15,9 +15,9 @@
     }
   },
   "tools": [
-    { "name": "pdf_to_markdown", "description": "Convert a local PDF to Markdown with Docling." },
+    { "name": "document_to_markdown", "description": "Convert a local PDF, PNG or JPG to Markdown with Docling." },
     { "name": "markdown_to_xml", "description": "Extract XML from a Markdown file." },
-    { "name": "pdf_to_xml", "description": "Run both steps: PDF to Markdown to XML." }
+    { "name": "document_to_xml", "description": "Run both steps: PDF/PNG/JPG to Markdown to XML." }
   ],
   "compatibility": { "platforms": ["darwin", "win32", "linux"] }
 }

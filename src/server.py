@@ -1,4 +1,4 @@
-"""MCP server: PDF -> Markdown (Docling, local) -> XML (pluggable extractor)."""
+"""MCP server: PDF/PNG/JPG -> Markdown (Docling, local) -> XML (pluggable extractor)."""
 import sys
 from pathlib import Path
 
@@ -10,23 +10,26 @@ mcp = MCPServer("pdf-md-xml")
 _converter = None
 
 
-def _pdf(path: str) -> Path:
+SUPPORTED = {".pdf", ".png", ".jpg", ".jpeg"}
+
+
+def _input(path: str) -> Path:
     p = Path(path).expanduser().resolve()
-    if p.suffix.lower() != ".pdf" or not p.is_file():
-        raise ValueError(f"Not a readable PDF: {p}")
+    if p.suffix.lower() not in SUPPORTED or not p.is_file():
+        raise ValueError(f"Not a readable PDF/PNG/JPG file: {p}")
     return p
 
 
 @mcp.tool()
-def pdf_to_markdown(pdf_path: str) -> str:
-    """Convert a local PDF to Markdown with Docling. Writes <name>.md next to the PDF and returns its path."""
+def document_to_markdown(path: str) -> str:
+    """Convert a local PDF, PNG or JPG to Markdown with Docling (OCR for images). Writes <name>.md next to it and returns its path."""
     global _converter
     if _converter is None:  # lazy: docling import + model load is slow
         from docling.document_converter import DocumentConverter
         _converter = DocumentConverter()
-    pdf = _pdf(pdf_path)
-    md = pdf.with_suffix(".md")
-    md.write_text(_converter.convert(pdf).document.export_to_markdown(), encoding="utf-8")
+    src = _input(path)
+    md = src.with_suffix(".md")
+    md.write_text(_converter.convert(src).document.export_to_markdown(), encoding="utf-8")
     return str(md)
 
 
@@ -40,9 +43,9 @@ def markdown_to_xml(markdown_path: str) -> str:
 
 
 @mcp.tool()
-def pdf_to_xml(pdf_path: str) -> str:
-    """Convert a local PDF to Markdown, then to XML. Returns the XML file path."""
-    return markdown_to_xml(pdf_to_markdown(pdf_path))
+def document_to_xml(path: str) -> str:
+    """Convert a local PDF, PNG or JPG to Markdown, then to XML. Returns the XML file path."""
+    return markdown_to_xml(document_to_markdown(path))
 
 
 if __name__ == "__main__":

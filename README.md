@@ -1,11 +1,11 @@
 # pdf-md-xml
 
-Claude Desktop extension (MCP Bundle, `.mcpb`) that runs **Docling locally** to turn a PDF into Markdown, then extracts XML from it.
+Claude Desktop extension (MCP Bundle, `.mcpb`) that runs **Docling locally** to turn a PDF or PNG/JPG image into Markdown (OCR for images), then extracts XML from it.
 
 ## Tools
-- `pdf_to_markdown(pdf_path)` → writes `file.md` next to the PDF
+- `document_to_markdown(path)` → writes `file.md` next to the PDF/PNG/JPG
 - `markdown_to_xml(markdown_path)` → writes `file.xml`
-- `pdf_to_xml(pdf_path)` → both steps
+- `document_to_xml(path)` → both steps
 
 ## Choices
 - **MCPB, `server.type: "uv"`** (manifest 0.4): Claude Desktop installs the Python deps itself from `pyproject.toml`, so we don't ship docling/torch inside the bundle.
