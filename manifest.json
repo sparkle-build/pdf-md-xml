@@ -1,24 +1,61 @@
 {
   "manifest_version": "0.4",
   "name": "pdf-md-xml",
-  "display_name": "PDF/Image to Markdown to XML",
-  "version": "0.1.0",
-  "description": "Converts local PDFs and PNG/JPG images to Markdown with Docling, then extracts structured XML. Runs entirely on your machine.",
-  "author": { "name": "manav" },
+  "display_name": "XRechnung converter & validator",
+  "version": "0.2.0",
+  "description": "Converts PDFs, images, CSV or any XML into XRechnung 3.0 (UBL) e-invoices, validates them with the official KoSIT configuration (XSD + EN16931 + XRechnung Schematron) and rebuilds the invoice PDF. Includes a local web UI. Runs entirely on your machine.",
+  "author": {
+    "name": "manav"
+  },
   "license": "MIT",
   "server": {
     "type": "uv",
     "entry_point": "src/server.py",
     "mcp_config": {
       "command": "uv",
-      "args": ["run", "--directory", "${__dirname}", "src/server.py"]
+      "args": [
+        "run",
+        "--directory",
+        "${__dirname}",
+        "src/server.py"
+      ]
     }
   },
   "tools": [
-    { "name": "document_to_markdown", "description": "Convert a local PDF, PNG or JPG to Markdown with Docling." },
-    { "name": "markdown_to_xml", "description": "Extract XML from a Markdown file." },
-    { "name": "xml_to_pdf", "description": "Rebuild a PDF from an extracted XML file." },
-    { "name": "rebuild_pdf", "description": "Full pipeline: PDF/PNG/JPG to Markdown to XML to rebuilt PDF." }
+    {
+      "name": "open_validator_ui",
+      "description": "Open the local web UI: upload, review fields, see validation errors, preview the PDF."
+    },
+    {
+      "name": "convert_to_xrechnung",
+      "description": "PDF/PNG/JPG/CSV/XML to XRechnung 3.0 UBL, validated, plus rebuilt PDF and KoSIT report."
+    },
+    {
+      "name": "validate_xrechnung",
+      "description": "Validate a UBL or CII invoice XML as-is with the KoSIT XRechnung configuration."
+    },
+    {
+      "name": "document_to_markdown",
+      "description": "Convert a local PDF, PNG or JPG to Markdown with Docling."
+    },
+    {
+      "name": "markdown_to_xml",
+      "description": "Extract an XRechnung UBL invoice from a Markdown file."
+    },
+    {
+      "name": "xml_to_pdf",
+      "description": "Render a UBL or CII invoice XML as a PDF (XML embedded)."
+    },
+    {
+      "name": "rebuild_pdf",
+      "description": "Full pipeline: PDF/PNG/JPG to XRechnung XML to validation to rebuilt PDF."
+    }
   ],
-  "compatibility": { "platforms": ["darwin", "win32", "linux"] }
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ]
+  }
 }

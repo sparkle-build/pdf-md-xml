@@ -1,27 +1,85 @@
-# pdf-md-xml
+# pdf-md-xml: XRechnung converter & validator
 
-Claude Desktop extension (MCP Bundle, `.mcpb`) that runs **Docling locally** to turn a PDF or PNG/JPG image into Markdown (OCR for images), extracts XML from it, then rebuilds a PDF from the XML.
+Runs entirely on your machine. Upload an invoice as **PDF, PNG/JPG, CSV or any XML**; it is converted to an
+**XRechnung 3.0 e-invoice (UBL 2.1)**, validated exactly like the official KoSIT validator does, and the invoice
+**PDF is regenerated** for preview (with the XML embedded, so the PDF can be uploaded again).
 
-## Tools
-- `document_to_markdown(path)` → writes `file.md` next to the PDF/PNG/JPG
-- `markdown_to_xml(markdown_path)` → writes `file.xml`
-- `xml_to_pdf(xml_path)` → writes `file.rebuilt.pdf` (layout in `src/renderer.py`, placeholder until the schema lands)
-- `rebuild_pdf(path)` → full pipeline PDF/PNG/JPG → MD → XML → PDF
+Ships two ways from the same code:
+- a **local web UI** (`uv run src/webapp.py` → http://127.0.0.1:8765), and
+- a **Claude Desktop extension** (`.mcpb`) whose `open_validator_ui` tool starts that same UI, plus tools for Claude to convert/validate files directly.
 
-## Choices
-- **MCPB, `server.type: "uv"`** (manifest 0.4): Claude Desktop installs the Python deps itself from `pyproject.toml`, so we don't ship docling/torch inside the bundle.
-- **Files in, files out**: tools take paths and write outputs beside the PDF, so big documents never go through the chat.
-- **XML step is pluggable**: replace `extract()` in `src/extractor.py` when the schema arrives. The current one is a placeholder.
+## What the KoSIT XSDs are, and what is validated
+The XSDs in [`itplr-kosit/validator/src/main/model/xsd`](https://github.com/itplr-kosit/validator/tree/main/src/main/model/xsd)
+are the validator's own *framework* schemas, not invoice schemas:
+
+| XSD | Role here |
+|---|---|
+| `scenarios.xsd` | Schema of the validator configuration. The XRechnung `scenarios.xml` is checked against it at start-up. |
+| `createReportInput.xsd` (+ `svrl-kosit.xsd`, `xml.xsd`) | Schema of the intermediate result fed to the report stylesheet. Every check builds one and validates it. |
+| `assertions.xsd`, `daemon.xsd` | Test assertions / daemon config of the Java tool; vendored for completeness, not used. |
+
+The invoice rules come from the configuration those schemas describe: **KoSIT validator-configuration-xrechnung
+v2026-08-31 (XRechnung 3.0.2)**, vendored in `resources/kosit/config`:
+1. XML Schema: UBL 2.1 Invoice/CreditNote, or UN/CEFACT CII D16B
+2. Schematron: EN 16931 (CEN rules 1.3.16) + XRechnung 3.0.2 (BR-DE-…), precompiled XSLT run with Saxon-HE
+3. the scenario's report XSL → accept/reject verdict and the official HTML *Prüfbericht*
+
+`src/einvoice/validator.py` is a Python port of the Java `DefaultCheck` pipeline (scenario match → XSD → Schematron
+→ report), so results match the KoSIT tool: all 66 valid official samples of the
+[XRechnung test suite](https://github.com/itplr-kosit/xrechnung-testsuite) "standard" cases are accepted as-is.
+
+## Conversion
+| Input | How |
+|---|---|
+| UBL / CII invoice XML | Validated **as received** (shown separately), then read into the model and re-emitted as XRechnung UBL. |
+| PDF with embedded e-invoice XML (ZUGFeRD / Factur-X / our own output) | The embedded XML is used directly. |
+| Other PDF, PNG/JPG | Docling (OCR for images) → Markdown → heuristic field + line-table extraction. Falls back to plain PDF text if Docling isn't installed. |
+| CSV | One row per line item with invoice columns repeated (see `tests/samples/invoice.csv`), or two-column key/value. `,` `;` tab and `\|` delimiters; German or English headers. |
+| Any other XML | Element names mapped through a German/English synonym table; repeated groups with quantity/price become line items. |
+
+Everything extracted lands in an **editable form**; validation errors link to the field (by BT number / rule id),
+so gaps such as a missing buyer e-mail or Leitweg-ID are fixed in the UI and re-validated in one click.
+Downloads: XRechnung XML, rebuilt PDF, KoSIT report.
+
+### Limits of the converter (the validator itself has none of these)
+The model covers the common EN 16931 subset: parties, addresses, VAT IDs, contacts, dates, Leitweg-ID, order ref,
+SEPA credit transfer, payment terms (incl. `#SKONTO#`), line items with VAT categories S/Z/E/AE/K/G/O.
+Not carried over yet: document-level allowances/charges, prepaid amounts, card / direct-debit payment details,
+seller identifiers (BT-29/30), attachments, invoice periods. Of the 66 official samples, 54 still validate after the
+round trip through the converter; the other 12 use those features. Totals are always recomputed from the lines;
+a note appears when the uploaded total differs. Output is UBL Invoice (not CreditNote); the rebuilt PDF is a
+normal PDF with the XML attached, not a PDF/A-3 ZUGFeRD container.
+
+## Claude extension tools
+- `open_validator_ui()` → starts the web UI and returns its URL
+- `convert_to_xrechnung(path)` → writes `name.xrechnung.xml`, `name.xrechnung.pdf`, `name.report.html` and lists the findings
+- `validate_xrechnung(xml_path)` → checks an XML as-is, writes `name.report.html`
+- `document_to_markdown`, `markdown_to_xml`, `xml_to_pdf`, `rebuild_pdf` → the original step-by-step pipeline, now producing XRechnung
 
 ## Dev
 ```bash
-uv run src/extractor.py                                 # self-check of the XML step
+uv run src/webapp.py                     # web UI on :8765 (PORT=… to change, --no-browser)
+uv run --group dev pytest -q tests       # 14 tests: official samples, rule errors, CSV/XML/PDF conversion, PDF round trip
 npx @modelcontextprotocol/inspector uv run src/server.py
 npx @anthropic-ai/mcpb validate manifest.json
-npx @anthropic-ai/mcpb pack                             # -> pdf-md-xml.mcpb
+npx @anthropic-ai/mcpb pack              # -> pdf-md-xml-0.2.0.mcpb
 ```
-First Docling run downloads its layout models (~hundreds of MB).
+First Docling run downloads its layout models (~hundreds of MB). Validation itself needs no network.
+
+## Layout
+```
+src/webapp.py, src/static/index.html   web UI (Starlette)
+src/server.py                          MCP server (Claude Desktop extension)
+src/einvoice/validator.py              KoSIT check pipeline (lxml + Saxon-HE)
+src/einvoice/model.py                  invoice model + XRechnung UBL writer
+src/einvoice/readers.py                UBL / CII → model
+src/einvoice/ingest.py                 PDF / image / CSV / generic XML / text → model
+src/einvoice/render.py                 model → PDF (XML attached)
+resources/kosit/framework-xsd          the validator's XSDs (Apache-2.0, itplr-kosit/validator)
+resources/kosit/config                 XRechnung 3.0.2 validator configuration (Apache-2.0)
+```
 
 ## Known risks
 - `uv` bundles are newer; some Claude Desktop versions have refused them when no system Python is present.
 - Docling pulls in torch, so the first install is large and slow.
+- Text extraction from arbitrary PDFs is heuristic: always review the fields before sending an invoice.
