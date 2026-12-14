@@ -224,7 +224,7 @@ Linux are replaced with `_`.
 ## The Claude plugin and marketplace
 The repository is a Claude Code plugin marketplace (modelled on
 [ponytail](https://github.com/dietrichgebert/ponytail)): `.claude-plugin/marketplace.json` names the marketplace
-`xrechnung-tools` with one plugin, `xrechnung`.
+`xrechnung` with one plugin, `xrechnung`.
 
 The plugin needs the built `.mcpb` (about 75 MB, with node_modules). It is generated into **`plugins/claude/`**,
 which is committed to main, and the marketplace entry points there (`"source": "./plugins/claude"`):
@@ -243,7 +243,7 @@ server as `plugin:xrechnung:xrechnung-validator`. Check with `claude plugin vali
 Users install it with:
 ```
 /plugin marketplace add sparkle-build/pdf-md-xml
-/plugin install xrechnung@xrechnung-tools
+/plugin install xrechnung@xrechnung
 ```
 **Claude chat and Cowork** read plugins from the claude.ai account: Customize → Plugins → Add → Add marketplace
 (`sparkle-build/pdf-md-xml`; a private repository needs the Claude GitHub App), or Upload plugin with

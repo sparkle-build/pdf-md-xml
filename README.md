@@ -17,7 +17,7 @@ official KoSIT validator. Everything runs on your computer.
 **Claude Code and Cowork**: one plugin brings everything.
 ```
 /plugin marketplace add sparkle-build/pdf-md-xml
-/plugin install xrechnung@xrechnung-tools
+/plugin install xrechnung@xrechnung
 ```
 In Cowork, use **Customize → Plugins → Add → Add marketplace** with `sparkle-build/pdf-md-xml`.
 

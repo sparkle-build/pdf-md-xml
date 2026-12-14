@@ -9,7 +9,7 @@ Install in Claude Code:
 
 ```
 /plugin marketplace add sparkle-build/pdf-md-xml
-/plugin install xrechnung@xrechnung-tools
+/plugin install xrechnung@xrechnung
 ```
 
 In Claude (chat, Cowork): Customize -> Plugins -> Add -> Add marketplace -> `sparkle-build/pdf-md-xml`. In chat, the

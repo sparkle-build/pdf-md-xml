@@ -3,7 +3,7 @@ name: xrechnung
 description: Convert an invoice (PDF, image, CSV, XML or a folder of them) to XRechnung and validate it with the XRechnung Validator extension. Use when the user types /xrechnung or asks for an XRechnung.
 ---
 
-Use the XRechnung Validator tools (MCP server xrechnung-validator: the Claude Desktop extension, or the MCP server of the xrechnung plugin). If they are missing, tell the user to install the extension file `xrechnung-validator-<version>.mcpb` from https://github.com/sparkle-build/pdf-md-xml/releases in Claude Desktop (Settings → Extensions), or in Claude Code the plugin (`/plugin marketplace add sparkle-build/pdf-md-xml`, then `/plugin install xrechnung@xrechnung-tools`).
+Use the XRechnung Validator tools (MCP server xrechnung-validator: the Claude Desktop extension, or the MCP server of the xrechnung plugin). If they are missing, tell the user to install the extension file `xrechnung-validator-<version>.mcpb` from https://github.com/sparkle-build/pdf-md-xml/releases in Claude Desktop (Settings → Extensions), or in Claude Code the plugin (`/plugin marketplace add sparkle-build/pdf-md-xml`, then `/plugin install xrechnung@xrechnung`).
 
 1. Get the invoice file or folder path from the user's message; if none is given, ask for it.
 2. If it is a folder, call `convert_folder_to_xrechnung`. If it is already an XRechnung XML, call `validate_xrechnung`. Otherwise call `convert_to_xrechnung` with the path.

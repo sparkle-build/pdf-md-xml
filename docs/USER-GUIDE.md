@@ -54,7 +54,7 @@ The plugin brings the skill (and in Claude Code and Cowork also the validator to
 - **Claude Code** (v2.1.324 or newer):
   ```
   /plugin marketplace add sparkle-build/pdf-md-xml
-  /plugin install xrechnung@xrechnung-tools
+  /plugin install xrechnung@xrechnung
   ```
   Your git must be signed in to GitHub with access to the repository (for example via `gh auth login`).
 
@@ -142,7 +142,7 @@ extension's own folder, one subfolder per invoice, and are linked from the overv
 ## 8. Uninstall
 - **Extension:** Settings → Extensions → XRechnung Validator → Remove.
 - **Skill:** Settings → Capabilities → Skills → xrechnung → Delete. **Plugin:** Customize → Plugins → xrechnung → Remove
-  (Claude Code: `/plugin uninstall xrechnung@xrechnung-tools`).
+  (Claude Code: `/plugin uninstall xrechnung@xrechnung`).
 - **Overview and reports:** delete the extension's folder (section 6).
 - **Cached files:** the Java runtime, the validator and the Docling model are cached in the user cache folder. You
   can delete that folder:
