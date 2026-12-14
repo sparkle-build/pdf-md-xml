@@ -10,7 +10,7 @@ and only if Docling is used.
 npm install
 npm run dev        # http://localhost:5173 (compiles the KoSIT stylesheets on first run, ~45 s, then cached)
 npm run build      # static site in dist/ (host it anywhere, or `npm run preview`)
-npm run pack:extension   # Claude Desktop extension -> build/pdf-md-xml-<version>.mcpb
+npm run pack:extension   # Claude Desktop extension -> build/xrechnung-validator-<version>.mcpb
 npm test           # vitest: KoSIT pipeline, conversions, PDF round trip, DocTags
 XRECHNUNG_TESTSUITE=…/xrechnung-testsuite/src/test/business-cases/standard npx vitest run test/testsuite.test.ts
 ```
@@ -130,19 +130,35 @@ rebuilt PDF and the KoSIT report.
 The same core also ships as a Claude Desktop extension. It needs no Python and no install step: Claude Desktop runs
 it with its built-in Node.
 
-**Install:** download `pdf-md-xml-<version>.mcpb` from the
+**Install:** download `xrechnung-validator-<version>.mcpb` from the
 [Releases](https://github.com/sparkle-build/pdf-md-xml/releases) page. Then either double-click it, or go to
 Claude Desktop → Settings → Extensions → Advanced settings → Install extension… and pick the file.
 
 | Tool | What it does |
 |---|---|
 | `open_validator_ui` | Serves the browser app from the extension on `127.0.0.1:8765` (next free port if taken) and opens it. Use it for scans and photos, which need Granite-Docling on WebGPU, or to edit fields by hand. |
-| `convert_to_xrechnung(path, out_dir?)` | PDF (text layer or embedded XML), CSV, XML or Markdown → `NAME.xrechnung.xml`, `NAME.xrechnung.pdf`, `NAME.pruefbericht.html`. Returns the verdict, the findings and the extracted fields. |
-| `validate_xrechnung(path)` | Checks a UBL/CII XML as-is with both validators. Writes `NAME.pruefbericht.html` (KoSIT, Java) and `NAME.pruefbericht-app.html`. |
-| prompt `xrechnung(file)` | Runs the whole flow: convert, report both validators, ask only for missing values, rebuild until both accept. In Claude Desktop it is in the **+** menu under the extension (Desktop does not list MCP prompts as slash commands). In Claude Code it is `/mcp__pdf-md-xml__xrechnung`. |
-| `build_xrechnung(invoice, out_dir)` | Rebuilds from corrected fields, e.g. after Claude adds a missing buyer e-mail or Leitweg-ID. |
+| `convert_to_xrechnung(path, out_dir?)` | Converts one PDF (text layer or embedded XML), CSV, XML or Markdown file. The outputs go into a folder named after the file, next to it (see below). Returns both verdicts, the findings and the extracted fields. |
+| `convert_folder_to_xrechnung(path, recursive?)` | Converts every invoice in a folder (one output folder each). It writes `Zusammenfassung.csv` (`;`-separated, opens in Excel) and returns a pass/fail table. Output folders are skipped, and scans or photos are listed as "not read" (open them in the UI). |
+| `validate_xrechnung(path)` | Checks a UBL/CII XML as-is with both validators. Writes both reports into the file's output folder. |
+| prompt `xrechnung(file)` | Runs the whole flow: convert, report both validators, ask only for missing values, rebuild until both accept. In Claude Desktop it is in the **+** menu under the extension (Desktop does not list MCP prompts as slash commands). In Claude Code it is `/mcp__xrechnung-validator__xrechnung`. |
+| `build_xrechnung(invoice, out_dir)` | Rebuilds from corrected fields, e.g. after Claude adds a missing buyer e-mail or Leitweg-ID. Pass the invoice's output folder to update it in place. |
 
-To build it yourself, run `npm run pack:extension`, which writes `build/pdf-md-xml-<version>.mcpb`.
+Output layout for `Rechnungen/Schlussrechnung 17.pdf`:
+```
+Rechnungen/
+  Schlussrechnung 17.pdf
+  Schlussrechnung 17/
+    Schlussrechnung 17.xml     XRechnung 3.0 (UBL)
+    Schlussrechnung 17.pdf     readable invoice with the XML attached
+    Pruefbericht-KoSIT.html    official KoSIT validator (Java)
+    Pruefbericht-App.html      app validator
+    Rechnungsdaten.json        extracted fields (input for build_xrechnung)
+  Zusammenfassung.csv          only when a whole folder was converted
+```
+Names are kept as they are, including umlauts and spaces. Characters that are not allowed on Windows, macOS or
+Linux are replaced with `_`.
+
+To build it yourself, run `npm run pack:extension`, which writes `build/xrechnung-validator-<version>.mcpb`.
 The extension bundles the MCP server (esbuild), the built app (`dist/`, which also holds the KoSIT data) and the
 unmodified runtime packages SaxonJS, xmllint-wasm and pdf.js.
 

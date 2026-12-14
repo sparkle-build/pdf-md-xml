@@ -10,7 +10,9 @@ import { build } from "esbuild";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const stage = path.join(root, "build", "extension");
-const outFile = path.join(root, "build", `pdf-md-xml-${pkg.version}.mcpb`);
+// extension id: lowercase kebab-case; the display name has no "&" (Claude derives tool prefixes from it)
+const EXT_NAME = "xrechnung-validator";
+const outFile = path.join(root, "build", `${EXT_NAME}-${pkg.version}.mcpb`);
 if (!fs.existsSync(path.join(root, "dist", "kosit", "manifest.json"))) throw new Error("dist/ is missing: run npm run build first");
 
 fs.rmSync(stage, { recursive: true, force: true });
@@ -42,7 +44,7 @@ fs.copyFileSync(cachedJar, path.join(stage, "kosit", JAR));
 fs.cpSync(path.join(root, "kosit", "config"), path.join(stage, "kosit-config"), { recursive: true });
 
 const deps = Object.fromEntries(runtime.map((n) => [n, JSON.parse(fs.readFileSync(path.join(root, "node_modules", n, "package.json"), "utf8")).version]));
-fs.writeFileSync(path.join(stage, "server", "package.json"), JSON.stringify({ name: "pdf-md-xml-server", private: true, dependencies: deps }, null, 1));
+fs.writeFileSync(path.join(stage, "server", "package.json"), JSON.stringify({ name: `${EXT_NAME}-server`, private: true, dependencies: deps }, null, 1));
 execFileSync("npm", ["install", "--omit=dev", "--omit=optional", "--ignore-scripts", "--no-package-lock", "--no-audit", "--no-fund"],
   { cwd: path.join(stage, "server"), stdio: "inherit" });
 // pdf.js: only the legacy Node build (and CMaps for CID fonts) is used
@@ -53,8 +55,8 @@ for (const f of fs.readdirSync(path.join(pdfjs, "legacy"), { recursive: true }))
 
 const manifest = {
   manifest_version: "0.3",
-  name: "pdf-md-xml",
-  display_name: "XRechnung Converter & Validator",
+  name: EXT_NAME,
+  display_name: "XRechnung Validator",
   version: pkg.version,
   description: "Convert invoices (PDF, CSV, XML) to XRechnung 3.0 and validate them with the official KoSIT validator, locally.",
   long_description: "Converts PDF invoices (text layer or embedded ZUGFeRD/Factur-X XML), CSV and any XML into XRechnung 3.0 UBL, " +
@@ -73,7 +75,8 @@ const manifest = {
   },
   tools: [
     { name: "open_validator_ui", description: "Start the local validator web app and open it in the browser" },
-    { name: "convert_to_xrechnung", description: "Convert a PDF/CSV/XML invoice to XRechnung and validate it (writes XML, PDF, report)" },
+    { name: "convert_to_xrechnung", description: "Convert one PDF/CSV/XML invoice to XRechnung and validate it; outputs go to a folder named after the file" },
+    { name: "convert_folder_to_xrechnung", description: "Convert every invoice in a folder (one output folder each) and write a pass/fail summary" },
     { name: "validate_xrechnung", description: "Validate a UBL/CII invoice XML with the official KoSIT validator and the app's engine" },
     { name: "build_xrechnung", description: "Build and validate an XRechnung from (corrected) invoice fields" },
   ],
@@ -81,7 +84,7 @@ const manifest = {
     name: "xrechnung",
     description: "Convert an invoice (PDF, CSV, XML) to XRechnung 3.0 and validate it with the official KoSIT validator and the app's validator",
     arguments: ["file"],
-    text: "Turn the invoice at ${arguments.file} into a valid XRechnung 3.0 with the convert_to_xrechnung / validate_xrechnung / build_xrechnung tools. Report both validators' verdicts (KoSIT is authoritative), name each missing field and ask only for values not in the document.",
+    text: "Turn the invoice file or folder at ${arguments.file} into valid XRechnung 3.0 with convert_to_xrechnung (one file), convert_folder_to_xrechnung (a folder), validate_xrechnung (check an XML) and build_xrechnung (corrected fields). Report both validators' verdicts (KoSIT is authoritative), name each missing field and ask only for values not in the document.",
   }],
   compatibility: { platforms: ["darwin", "win32", "linux"], runtimes: { node: ">=22.13.0" } },
 };

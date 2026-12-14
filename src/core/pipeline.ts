@@ -96,14 +96,19 @@ export function fillDefaults(inv: Invoice): string[] {
   return notes;
 }
 
-export const safeName = (s: string) => s.replace(/[^\p{L}\p{N}\-_.]/gu, "_").slice(0, 60);
+/** A file/folder name that is valid on Windows, macOS and Linux (umlauts and spaces are kept). */
+export function validName(s: string, fallback = "Rechnung"): string {
+  let n = (s || "").normalize("NFC").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, " ").replace(/^[ .]+|[ .]+$/g, "").slice(0, 120);
+  if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n)) n = "_" + n;
+  return n || fallback;
+}
 
 export async function build(inv: Invoice, validator: Validator, notes: string[] = [], original: Result | null = null,
   meta: { engine?: string; sourceText?: string; originalXml?: string | null } = {}): Promise<Outcome> {
   notes = [...notes, ...fillDefaults(inv)];
   const xml = toUbl(inv);
   const validation = await validator.validate(xml, `${inv.number || "invoice"}.xml`);
-  const pdf = await renderPdf(inv, xml, `${safeName(inv.number) || "invoice"}.xrechnung.xml`);
+  const pdf = await renderPdf(inv, xml, `${validName(inv.number)}.xml`);
   return { invoice: inv, xml, validation, pdf, notes, original, originalXml: meta.originalXml ?? null, engine: meta.engine || "", sourceText: meta.sourceText || "" };
 }
 

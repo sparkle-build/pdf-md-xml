@@ -112,7 +112,7 @@ async function runKosit(r: Result) {
       : `✗ Die Validatoren weichen ab. Maßgeblich ist der offizielle KoSIT-Validator.<ul>${c.differences.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>`;
     if (k.report) {
       $<HTMLIFrameElement>("#report-kosit").src = k.report;
-      Object.assign(dl, { href: k.report, download: `${r.files!.name}.pruefbericht-kosit.html` });
+      Object.assign(dl, { href: k.report, download: `${r.files!.name} Pruefbericht-KoSIT.html` });
       dl.classList.remove("hidden");
     }
   }
@@ -174,9 +174,9 @@ function show(r: Result) {
   $<HTMLIFrameElement>("#pdf").src = f.pdf + "#view=FitH";
   $<HTMLIFrameElement>("#report").src = f.report;
   const dl = (sel: string, href: string, name: string) => Object.assign($<HTMLAnchorElement>(sel), { href, download: name });
-  dl("#dlxml", f.xml, `${f.name}.xrechnung.xml`);
+  dl("#dlxml", f.xml, `${f.name}.xml`);
   dl("#dlpdf", f.pdf, `${f.name}.pdf`);
-  dl("#dlrep", f.report, `${f.name}.pruefbericht.html`);
+  dl("#dlrep", f.report, `${f.name} Pruefbericht-App.html`);
   $("#xml").textContent = f.xmlText;
 }
 

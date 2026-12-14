@@ -4,7 +4,7 @@
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { invoice as makeInvoice, totals, type Invoice as CoreInvoice } from "./core/model";
-import { build, processFile, safeName, type Deps, type Outcome } from "./core/pipeline";
+import { build, processFile, validName, type Deps, type Outcome } from "./core/pipeline";
 import { counts, type Result as CoreResult } from "./core/validator";
 import { compareResults, type Comparison } from "./core/kosit";
 import type { PdfDoc } from "./core/pdf";
@@ -48,10 +48,11 @@ const blobUrl = (data: BlobPart, type: string) => {
   return u;
 };
 
-function result(o: Outcome): Result {
+let lastName = "";
+function result(o: Outcome, name = lastName || validName(o.invoice.number)): Result {
+  lastName = name;
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = [];
-  const name = safeName(o.invoice.number) || "invoice";
   return {
     invoice: o.invoice as unknown as Invoice,
     notes: o.notes,
@@ -82,7 +83,7 @@ export async function upload(file: File, engine: Engine, progress: (m: string) =
   const v = await browserValidator();
   progress(`Lese ${file.name} …`);
   const o = await processFile(file.name, new Uint8Array(await file.arrayBuffer()), engine, v, deps(progress));
-  return result(o);
+  return result(o, validName(file.name.replace(/\.[^.]+$/, "")));
 }
 
 export async function rebuild(inv: Invoice): Promise<Result> {
