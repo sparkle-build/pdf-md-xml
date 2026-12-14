@@ -37,6 +37,6 @@ Show the XRechnung overview
 - The XRechnung is saved next to the invoice under the same name (`Rechnung 17.pdf` → `Rechnung 17.xml`). Every
   correction updates that same file.
 - **The overview** lists every invoice you have converted, in the chat or in your browser (`/xrechnung:uebersicht`
-  with the plugin).
+  with the plugin). In Claude Code, the plugin also shows it as a band above the prompt.
 
 Details and troubleshooting: [docs/USER-GUIDE.md](docs/USER-GUIDE.md). Developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

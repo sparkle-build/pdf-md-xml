@@ -86,6 +86,11 @@ file. XRechnungen that the extension wrote itself are not converted again.
 invoice you have converted or checked, newest first. Click one to see its result and edit it. **Im Browser öffnen**
 opens the same overview as a page in your browser, with search and links to the XML, the PDF and the reports.
 
+**The band (Claude Code with the plugin):** above the prompt, a strip shows how many invoices are valid and the latest
+one, with buttons **Umwandeln**, **Übersicht** (opens the overview page) and **Details** (the five latest invoices).
+It appears after your first invoice. It runs in Claude Code in the terminal, in Claude Desktop's Code tab and in most
+Cowork tasks, not in a normal chat.
+
 **Scans and photos** (PNG/JPG, or PDFs without selectable text) are read with **Docling** (see section 1). Reading
 takes from a few seconds to a few minutes per page. The very first run also downloads the model. While Docling is
 working, Claude says so and checks again a little later. Claude then compares the fields with the text Docling

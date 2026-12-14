@@ -3,9 +3,24 @@
   "displayName": "XRechnung Validator",
   "version": "0.0.0",
   "description": "Convert invoices (PDF, scans, CSV, XML) to XRechnung 3.0 and validate them with the official KoSIT validator and a second validator, locally. Includes the /xrechnung skill and the XRechnung Validator MCP server.",
-  "author": { "name": "sparkle-build", "url": "https://github.com/sparkle-build" },
+  "author": {
+    "name": "sparkle-build",
+    "url": "https://github.com/sparkle-build"
+  },
   "repository": "https://github.com/sparkle-build/pdf-md-xml",
   "license": "MIT",
-  "keywords": ["xrechnung", "e-invoice", "kosit", "ubl", "zugferd", "validator", "docling"],
-  "mcpServers": "./xrechnung-validator.mcpb"
+  "keywords": [
+    "xrechnung",
+    "e-invoice",
+    "kosit",
+    "ubl",
+    "zugferd",
+    "validator",
+    "docling"
+  ],
+  "mcpServers": "./xrechnung-validator.mcpb",
+  "hooks": [
+    "./hooks/band.json"
+  ],
+  "types": "./hooks/band/types.d.ts"
 }

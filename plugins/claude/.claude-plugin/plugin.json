@@ -18,5 +18,9 @@
     "validator",
     "docling"
   ],
-  "mcpServers": "./xrechnung-validator.mcpb"
+  "mcpServers": "./xrechnung-validator.mcpb",
+  "hooks": [
+    "./hooks/band.json"
+  ],
+  "types": "./hooks/band/types.d.ts"
 }

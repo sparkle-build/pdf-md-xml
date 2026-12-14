@@ -24,6 +24,10 @@ if (agent === "claude") {
   fs.copyFileSync(path.join(root, "agents", "claude", "assets", "icon.png"), path.join(out, ".claude-plugin", "icon.png"));
   fs.writeFileSync(path.join(out, ".claude-plugin", "plugin.json"), JSON.stringify(manifest, null, 2) + "\n");
   fs.cpSync(path.join(root, "skills"), path.join(out, "skills"), { recursive: true });
+  // the band above the prompt (a Claude Code mod, like ponytail's): hooks/band.json names hooks/band/register.tsx
+  fs.mkdirSync(path.join(out, "hooks"));
+  fs.copyFileSync(path.join(root, "agents", "claude", "band.json"), path.join(out, "hooks", "band.json"));
+  fs.cpSync(path.join(root, "agents", "claude", "band"), path.join(out, "hooks", "band"), { recursive: true });
   fs.copyFileSync(mcpb, path.join(out, "xrechnung-validator.mcpb"));
   fs.copyFileSync(path.join(root, "LICENSE"), path.join(out, "LICENSE"));
   fs.writeFileSync(path.join(out, "README.md"), `# XRechnung Validator ${pkg.version} (Claude plugin)

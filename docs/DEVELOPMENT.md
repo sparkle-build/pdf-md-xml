@@ -216,6 +216,17 @@ Linux are replaced with `_`.
   - onnxruntime-node (macOS arm64 and Windows x64 binaries only);
   - sharp (WebAssembly build).
 
+## The band (Claude Code mod)
+`agents/claude/band/register.tsx` draws a strip above the prompt (`ui.render` for `AbovePrompt`), modelled on
+ponytail's band. It reads the store's `Eintrag.json` files at `session.start` and after each turn, never writes to the
+store, and opens `Uebersicht.html` or runs `/xrechnung:xrechnung` from its buttons. Its state type is in
+`band/types.d.ts` (named by `"types"` in plugin.json); `agents/claude/band.json` lists the module. The plugin build
+copies both to `plugins/claude/hooks/`. Mods run only in Claude Code (terminal, Desktop Code tab) and in most Cowork
+tasks, never in chat.
+
+Tests: `agents/claude/tests/band.test.tsx`, run with `claude plugin test` in a copy of `plugins/claude` that has the
+`tests/` folder. Hooks are disabled in Claude's cloud sessions, so run them on a local machine.
+
 ## The skills
 `skills/xrechnung/SKILL.md` (convert and validate) and `skills/uebersicht/SKILL.md` (the overview) are the sources.
 - **`xrechnung-skill.zip`** (`npm run pack:skill`) holds `xrechnung`, uploaded in Claude → Settings → Capabilities → Skills.
