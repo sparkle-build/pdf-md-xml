@@ -1,7 +1,7 @@
 {
   "name": "xrechnung",
   "displayName": "XRechnung Validator",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Convert invoices (PDF, scans, CSV, XML) to XRechnung 3.0 and validate them with the official KoSIT validator and a second validator, locally. Includes the /xrechnung skill and the XRechnung Validator MCP server.",
   "author": {
     "name": "sparkle-build",

@@ -10,7 +10,7 @@ from the repository directly.
 
 | Agent | Folder | Built plugin | How users install it |
 |---|---|---|---|
-| Claude (Claude Code, Claude Desktop Code tab / Cowork) | `claude/` (`plugin.json`) | `.claude-plugin/plugin.json`, `skills/`, `xrechnung-validator.mcpb` | `/plugin marketplace add sparkle-build/pdf-md-xml`, then `/plugin install xrechnung@xrechnung-tools` |
+| Claude (Claude Code, Cowork; in chat the skills only) | `claude/` (`plugin.json`) | `.claude-plugin/plugin.json`, `skills/` (xrechnung, uebersicht), `xrechnung-validator.mcpb` | `/plugin marketplace add sparkle-build/pdf-md-xml`, then `/plugin install xrechnung@xrechnung-tools` |
 
 The marketplace file is `.claude-plugin/marketplace.json` at the repository root (where Claude Code looks for it).
 Its plugin entry points at `./plugins/claude`. After a release, `npm run publish:plugin` rebuilds that folder;

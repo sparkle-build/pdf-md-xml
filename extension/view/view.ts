@@ -100,12 +100,12 @@ function render(d: ViewData) {
   const rejected = !!last && !(last.kosit || last.app).accepted;
   let html = `<h2>${esc(d.title)}</h2>`;
   if (d.message) html += `<div class="note">${esc(d.message)}</div>`;
-  if (d.kind === "folder" && d.rows) {
-    html += `<table><thead><tr><th>Datei</th><th>KoSIT</th><th>App</th><th>Fehler</th><th>Zahlbetrag</th><th>Hinweis</th></tr></thead><tbody>${d.rows.map((r) =>
-      `<tr><td>${esc(r.file)}</td><td class="${r.kosit === "gültig" ? "ok" : r.kosit === "ungültig" ? "bad" : ""}">${esc(r.kosit)}</td>
-       <td class="${r.app === "gültig" ? "ok" : r.app === "ungültig" ? "bad" : ""}">${esc(r.app)}${r.agree === "NEIN" ? " ≠" : ""}</td>
-       <td>${esc(r.errors)}</td><td>${esc(r.payable)}</td><td class="muted">${esc(r.hint)}</td></tr>`).join("")}</tbody></table>
-      ${d.csv ? `<p class="muted mono">${esc(d.csv)}</p>` : ""}`;
+  if ((d.kind === "folder" || d.kind === "overview") && d.rows) {
+    const st = (v: string) => (v === "gültig" ? "ok" : v === "ungültig" ? "bad" : "");
+    html += d.rows.length ? `<table class="rows"><thead><tr><th>Datei</th><th>Nr.</th><th>Verkäufer</th><th>KoSIT</th><th>App</th><th>Fehler</th><th>Zahlbetrag</th>${d.kind === "folder" ? "<th>Hinweis</th>" : ""}</tr></thead><tbody>${d.rows.map((r, i) =>
+      `<tr${r.xml ? ` class="open" data-i="${i}" tabindex="0" title="Öffnen"` : ""}><td>${esc(r.file)}</td><td>${esc(r.number)}</td><td>${esc(r.seller)}</td>
+       <td class="${st(r.kosit)}">${esc(r.kosit)}</td><td class="${st(r.app)}">${esc(r.app)}${r.agree === "NEIN" ? " ≠" : ""}</td>
+       <td>${esc(r.errors)}</td><td>${esc(r.payable)}</td>${d.kind === "folder" ? `<td class="muted">${esc(r.hint)}</td>` : ""}</tr>`).join("")}</tbody></table>` : "";
   }
   for (const c of d.checks || []) html += checkBlock(c, (d.checks || []).length > 1);
   if (d.totals) {
@@ -113,11 +113,20 @@ function render(d: ViewData) {
     html += `<h3>Beträge</h3><div class="totals"><span>Netto <b>${n(t.net)}</b></span><span>USt <b>${n(t.vat)}</b></span><span>Brutto <b>${n(t.gross)}</b></span>${
       Number(t.prepaid) ? `<span>Bereits gezahlt <b>${n(t.prepaid)}</b></span>` : ""}<span>Zahlbetrag <b>${n(t.payable)} ${esc(t.currency)}</b></span></div>`;
   }
-  if (d.invoice && d.dir) html += formBlock(d, rejected);
+  if (d.invoice && d.xml) html += formBlock(d, rejected);
   if (d.pdf) html += `<details id="preview"><summary>PDF-Vorschau</summary><div class="body"><div id="pdf" class="muted">Wird geladen …</div></div></details>`;
   if (d.notes?.length) html += `<details><summary>Hinweise zur Umwandlung</summary><div class="body"><ul>${d.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div></details>`;
-  if (d.files?.length) html += `<details><summary>Dateien${d.dir ? " in " + esc(d.dir.split(/[\\/]/).pop()) : ""}</summary><div class="body"><ul class="files mono">${d.files.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div></details>`;
+  if (d.files?.length) html += `<details><summary>Dateien</summary><div class="body"><ul class="files mono">${d.files.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div></details>`;
+  html += `<div class="actions"><button type="button" id="overview">Übersicht</button><button type="button" id="browser">Im Browser öffnen</button><span id="nav" class="muted"></span></div>`;
   root.replaceChildren(h(html));
+
+  for (const tr of Array.from(document.querySelectorAll<HTMLElement>("tr.open"))) {
+    const go = () => void show("show_xrechnung", { xml: d.rows![Number(tr.dataset.i)].xml });
+    tr.onclick = go;
+    tr.onkeydown = (e) => { if (e.key === "Enter") go(); };
+  }
+  document.getElementById("overview")!.onclick = () => void show("open_xrechnung_overview", {});
+  document.getElementById("browser")!.onclick = () => void show("open_xrechnung_overview", { browser: true }, d);
 
   // no <form>: the host's sandbox may not allow form submission
   const form = document.getElementById("form");
@@ -142,7 +151,7 @@ async function rebuild(d: ViewData, form: HTMLElement) {
   btn.disabled = true;
   busy.innerHTML = `<span class="spin"></span>Wird erstellt und doppelt geprüft …`;
   try {
-    const r = await app.callServerTool({ name: "build_xrechnung", arguments: { invoice: inv, out_dir: d.dir, name: d.stem } });
+    const r = await app.callServerTool({ name: "build_xrechnung", arguments: { invoice: inv, file: d.xml } });
     const nd = r.structuredContent as ViewData | undefined;
     if (r.isError || !nd?.kind) throw new Error((r.content?.find((c) => c.type === "text") as { text?: string } | undefined)?.text || "Fehler");
     render(nd);
@@ -151,12 +160,24 @@ async function rebuild(d: ViewData, form: HTMLElement) {
     const verdict = c ? (c.kosit ? (c.kosit.accepted ? "KoSIT: valid" : "KoSIT: invalid") : "KoSIT: not run") + `, app: ${c.app.accepted ? "valid" : "invalid"}` : "";
     const errs = c ? (c.kosit || c.app).findings.filter((f) => f.level === "error").map((f) => `${f.code}: ${f.text}`) : [];
     await app.updateModelContext({ content: [{ type: "text", text:
-      `The user edited the invoice fields in the XRechnung view and rebuilt ${nd.dir}. ${verdict}.` +
+      `The user edited the invoice fields in the XRechnung view and rebuilt ${nd.xml} (updated in place). ${verdict}.` +
       (errs.length ? `\nRemaining errors:\n${errs.map((e) => "- " + e).join("\n")}` : "") }] }).catch(() => undefined);
   } catch (e) {
     btn.disabled = false;
     busy.textContent = (e as Error).message.slice(0, 400);
   }
+}
+
+// another invoice or the overview, from the server; keep: stay on the current view (e.g. after opening the browser)
+async function show(name: string, args: Record<string, unknown>, keep?: ViewData) {
+  const nav = document.getElementById("nav");
+  if (nav) nav.innerHTML = `<span class="spin"></span>`;
+  try {
+    const r = await app.callServerTool({ name, arguments: args });
+    const nd = r.structuredContent as ViewData | undefined;
+    if (r.isError || !nd?.kind) throw new Error((r.content?.find((c) => c.type === "text") as { text?: string } | undefined)?.text || "Fehler");
+    if (keep) { render(keep); document.getElementById("nav")!.textContent = "Im Browser geöffnet."; } else render(nd);
+  } catch (e) { if (nav) nav.textContent = (e as Error).message.slice(0, 300); }
 }
 
 async function showPdf(file: string) {

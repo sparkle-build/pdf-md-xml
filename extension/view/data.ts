@@ -12,22 +12,24 @@ export interface Check {
   differences: string[];
 }
 export interface Totals { net: string; vat: string; gross: string; prepaid: string; payable: string; currency: string }
-export interface FolderRow {
-  file: string; dir: string; kosit: string; app: string; agree: string; errors: string; payable: string; hint: string;
+/** one invoice in the folder table or the overview; xml is empty when no XRechnung was written */
+export interface Row {
+  file: string; xml: string; number: string; seller: string;
+  kosit: string; app: string; agree: string; errors: string; payable: string; hint: string;
 }
 export interface ViewData {
-  kind: "invoice" | "validation" | "folder" | "scan" | "error";
+  kind: "invoice" | "validation" | "folder" | "overview" | "scan" | "error";
   title: string;
   message?: string;
-  /** output folder (convert/build): pass back to build_xrechnung as out_dir */
-  dir?: string;
-  stem?: string;
+  /** the XRechnung XML next to the invoice: pass it back to build_xrechnung as file to update it in place */
+  xml?: string;
   files?: string[];
   pdf?: string;
   checks?: Check[];
   notes?: string[];
   totals?: Totals;
   invoice?: Record<string, unknown>;
-  rows?: FolderRow[];
-  csv?: string;
+  rows?: Row[];
+  /** the overview page (Uebersicht.html) */
+  board?: string;
 }

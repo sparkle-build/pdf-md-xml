@@ -4,12 +4,12 @@ This repository holds two things:
 - **The Claude Desktop extension** (`xrechnung-validator-<version>.mcpb`). It converts invoices (PDF, scans and
   photos, CSV, XML, Markdown) to **XRechnung 3.0 (UBL 2.1)**, validates them with two validators, and shows the
   results inside the chat.
-- **The `xrechnung` skill** (`skills/xrechnung/`). It tells Claude how to use the extension's tools.
+- **The skills** `xrechnung` and `uebersicht` (`skills/`). They tell Claude how to use the extension's tools.
 - **A Claude plugin marketplace** (`.claude-plugin/`, `agents/claude/`) that bundles the skill and the extension's
   MCP server for Claude Code and Cowork. `agents/` is where other agent formats will go.
 
 There is no web app and no server outside the extension. For installation and use, see the
-[user guide (README)](../README.md).
+[README](../README.md) (short) and the [user guide](USER-GUIDE.md).
 
 ```bash
 npm install
@@ -19,6 +19,7 @@ npm run pack:extension   # -> build/xrechnung-validator-<version>.mcpb
 npm run pack:skill       # -> build/xrechnung-skill.zip
 npm run pack:plugin      # -> plugins/claude/ (needs the .mcpb from pack:extension)
 npm run publish:plugin   # pack:extension + pack:plugin; then commit plugins/ and push
+                         # pack:plugin also writes build/xrechnung-plugin-<version>.zip (Upload plugin)
 npm run release:assets   # extension, skill and plugin
 XRECHNUNG_TESTSUITE=…/xrechnung-testsuite/src/test/business-cases/standard npx vitest run test/testsuite.test.ts
 ```
@@ -28,7 +29,8 @@ before the tests and before packing. The first run takes about 45 s; later runs 
 ## Making a release
 ```
 npm run release:assets
-gh release create v<version> build/xrechnung-validator-<version>.mcpb build/xrechnung-skill.zip --title "XRechnung Validator <version>" --notes-file README.md
+gh release create v<version> build/xrechnung-validator-<version>.mcpb build/xrechnung-skill.zip build/xrechnung-plugin-<version>.zip --title "XRechnung Validator <version>" --notes-file README.md
+git add plugins/claude && git commit -m "Plugin <version>" && git push
 ```
 Before a release, bump `version` in `package.json`; the plugin takes the same version. After the release, run
 `npm run publish:plugin` and commit and push `plugins/claude/`, so Claude Code users get the new version too.
@@ -154,12 +156,14 @@ worker module through `globalThis.pdfjsWorker`.
 
 | Tool | What it does |
 |---|---|
-| `convert_to_xrechnung(path, out_dir?, reader?)` | Converts one file. The outputs go into a folder named after the file, next to it. |
-| `convert_folder_to_xrechnung(path, recursive?)` | Converts every invoice in a folder, with one output folder each. Writes `Zusammenfassung.csv` (`;`-separated, decimal comma, opens in Excel). Existing output folders are skipped. |
-| `validate_xrechnung(path)` | Checks a UBL/CII XML as-is with both validators and writes both reports. |
-| `build_xrechnung(invoice, out_dir, name?)` | Builds from (corrected) fields, for example a missing buyer e-mail or Leitweg-ID, or fields read from a scan. Pass the output folder to update it in place. |
-| `read_invoice_pdf(path)` | App-only (hidden from Claude), for the view's PDF preview. Returns only PDFs inside an output folder of this extension. |
-| prompt `xrechnung(file)` | The whole flow as an MCP prompt. In Claude Desktop it is in the **+** menu, because Desktop does not list MCP prompts as slash commands. For `/xrechnung`, use the skill. |
+| `convert_to_xrechnung(path, reader?)` | Converts one file and saves the XRechnung next to it (see the output layout). |
+| `convert_folder_to_xrechnung(path, recursive?)` | Converts every invoice in a folder. XRechnungen the extension wrote (known from the store, or named `*-xrechnung.xml`) and output folders of versions before 0.9 are skipped. |
+| `validate_xrechnung(path)` | Checks a UBL/CII XML as-is with both validators. Writes nothing next to it; reports go to the store. For an XRechnung the extension wrote, the entry keeps its source and fields. |
+| `build_xrechnung(invoice, file)` | Builds from (corrected) fields, for example a missing buyer e-mail or Leitweg-ID, or fields read from a scan. `file` is the XRechnung XML (overwritten in place) or the original invoice (its XML goes next to it). |
+| `open_xrechnung_overview(browser?, search?)` | The overview of every invoice in the store, in the view; writes `Uebersicht.html` and with `browser` opens it in the default browser. |
+| `show_xrechnung(xml)` | App-only: one invoice from the overview, as the view last showed it. |
+| `read_invoice_pdf(path)` | App-only (hidden from Claude), for the view's PDF preview. Returns only PDFs the extension wrote. |
+| prompts `xrechnung(file)`, `uebersicht` | The flows as MCP prompts. In Claude Desktop they are in the **+** menu, because Desktop does not list MCP prompts as slash commands. For `/xrechnung`, use the skill. |
 
 **In-chat view.** Every tool's result is rendered as an [MCP App](https://modelcontextprotocol.io/docs/extensions/apps):
 `ui://xrechnung-validator/ergebnis.html`, with its source in `extension/view/`. The view shows:
@@ -167,7 +171,8 @@ worker module through `globalThis.pdfjsWorker`.
 - the fields, with the ones named in errors marked red. *Neu erstellen und prüfen* calls `build_xrechnung` and then
   `updateModelContext`, so Claude knows what changed;
 - a pdf.js preview of the generated PDF;
-- for a folder, the pass/fail table.
+- for a folder and for the overview, a table; a click opens that invoice (`show_xrechnung`). *Übersicht* and
+  *Im Browser öffnen* are on every result.
 
 Tools return `structuredContent` for the view, plus the same result as text for hosts without MCP Apps, such as
 Claude Code.
@@ -175,18 +180,28 @@ Claude Code.
   sandboxed frame loads no outside scripts.
 - The frame does not allow form submission, so the view uses buttons, not a `<form>`.
 
-**Output layout** for `Rechnungen/Schlussrechnung 17.pdf`:
+**Output layout.** Next to the invoice only the XRechnung is written, so that edits through the chat never add files:
 ```
 Rechnungen/
-  Schlussrechnung 17.pdf
-  Schlussrechnung 17/
-    Schlussrechnung 17.xml     XRechnung 3.0 (UBL)
-    Schlussrechnung 17.pdf     readable invoice with the XML attached
-    Pruefbericht-KoSIT.html    official KoSIT validator (Java)
-    Pruefbericht-App.html      app validator
-    Rechnungsdaten.json        extracted fields (input for build_xrechnung)
-  Zusammenfassung.csv          only when a whole folder was converted
+  Schlussrechnung 17.pdf       the input (unchanged)
+  Schlussrechnung 17.xml       XRechnung 3.0 (UBL); build_xrechnung overwrites it in place, no backups or versions
 ```
+- For an XML input the XRechnung is `<name>-xrechnung.xml`.
+- For CSV, text and photo inputs, the readable PDF (with the XML attached) is written next to it as `<name>.pdf`.
+
+Everything else goes to the store (`extension/store.ts`): `~/Library/Application Support/xrechnung-validator` on
+macOS, `%APPDATA%\xrechnung-validator` on Windows, `~/.local/share/xrechnung-validator` on Linux, or
+`$XRECHNUNG_STORE`:
+```
+Uebersicht.html                       the overview page (extension/board.ts), rebuilt after every run
+Rechnungen/<name>-<hash of the XML path>/
+  Eintrag.json                        source, XML path, verdicts, the view data (for the overview)
+  Rechnungsdaten.json                 extracted fields (input for build_xrechnung)
+  Pruefbericht-KoSIT.html             official KoSIT validator (Java)
+  Pruefbericht-App.html               app validator
+  <name>.pdf                          readable invoice with the XML attached (PDF and XML inputs)
+```
+The overview follows ponytail's board: a self-contained local HTML page with search, a status filter and file links.
 Names are kept as they are, including umlauts and spaces. Characters that are not allowed on Windows, macOS or
 Linux are replaced with `_`.
 
@@ -201,10 +216,10 @@ Linux are replaced with `_`.
   - onnxruntime-node (macOS arm64 and Windows x64 binaries only);
   - sharp (WebAssembly build).
 
-## The skill
-`skills/xrechnung/SKILL.md` is the only source of the skill. It ships in two forms:
-- **`xrechnung-skill.zip`** (`npm run pack:skill`), uploaded in Claude → Settings → Capabilities → Skills.
-- **Inside the Claude plugin** (next section).
+## The skills
+`skills/xrechnung/SKILL.md` (convert and validate) and `skills/uebersicht/SKILL.md` (the overview) are the sources.
+- **`xrechnung-skill.zip`** (`npm run pack:skill`) holds `xrechnung`, uploaded in Claude → Settings → Capabilities → Skills.
+- **The Claude plugin** holds both (next section): `/xrechnung:xrechnung` and `/xrechnung:uebersicht`.
 
 ## The Claude plugin and marketplace
 The repository is a Claude Code plugin marketplace (modelled on
@@ -216,7 +231,7 @@ which is committed to main, and the marketplace entry points there (`"source": "
 ```
 .claude-plugin/plugin.json   from agents/claude/plugin.json, version from package.json
 .claude-plugin/icon.png      from agents/claude/assets/icon.png
-skills/xrechnung/            from skills/
+skills/xrechnung/, uebersicht/ from skills/
 xrechnung-validator.mcpb     the extension; plugin.json "mcpServers" points at it
 README.md, LICENSE
 ```
@@ -230,14 +245,27 @@ Users install it with:
 /plugin marketplace add sparkle-build/pdf-md-xml
 /plugin install xrechnung@xrechnung-tools
 ```
-The skill is then `/xrechnung:xrechnung`. To add another agent (Codex, Cursor, Gemini …), add `agents/<agent>/` with
+**Claude chat and Cowork** read plugins from the claude.ai account: Customize → Plugins → Add → Add marketplace
+(`sparkle-build/pdf-md-xml`; a private repository needs the Claude GitHub App), or Upload plugin with
+`xrechnung-plugin-<version>.zip` (up to 200 MB). A plugin added there also syncs to Claude Code. What each surface
+loads ([platform support](https://claude.com/docs/plugins/platform-support)):
+
+| | Chat (web, Desktop, mobile) | Cowork (on the computer) | Claude Code |
+|---|---|---|---|
+| skills | yes | yes | yes |
+| the `.mcpb` MCP server | **no**: local MCP servers are ignored in chat | yes | yes |
+
+So in chat, the validator tools come from the Claude Desktop extension (the same `.mcpb`, installed under
+Settings → Extensions), and the plugin replaces only the skill upload. To add another agent (Codex, Cursor, Gemini …), add `agents/<agent>/` with
 its manifest and a target in `scripts/pack-plugin.mjs`; see `agents/README.md`.
 
 ## Layout
 ```
 extension/server.ts          MCP server (tools, prompt, view resource, readers)
 extension/view/              in-chat result view (MCP App): view.html, view.ts, data.ts
-skills/xrechnung/            the xrechnung skill (source of xrechnung-skill.zip and of the plugin's skill)
+extension/store.ts           the extension's own folder: entries, reports, overview
+extension/board.ts           Uebersicht.html (the overview page)
+skills/                      the xrechnung and uebersicht skills (source of xrechnung-skill.zip and of the plugin's skills)
 agents/claude/               Claude plugin manifest and icon; agents/README.md for other agents
 plugins/claude/              the built Claude plugin (generated by npm run pack:plugin, committed)
 .claude-plugin/              plugin marketplace manifest (plugin source: ./plugins/claude)

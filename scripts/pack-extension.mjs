@@ -89,8 +89,8 @@ const manifest = {
   description: "Convert invoices (PDF, CSV, XML) to XRechnung 3.0 and validate them with the official KoSIT validator, locally.",
   long_description: "Converts PDF invoices (text layer or embedded ZUGFeRD/Factur-X XML), CSV and any XML into XRechnung 3.0 UBL, " +
     "validates them twice, with the official KoSIT validator (Java, run locally; Java 11+ is used if installed, otherwise a Temurin JRE " +
-    "is downloaded once) and with the app's own engine on the same KoSIT XRechnung 3.0.2 configuration, flagging any disagreement, and writes the XML, a readable PDF " +
-    "with the XML attached and the KoSIT Prüfbericht. Results appear inside the chat (both verdicts, findings, editable fields, PDF preview). " +
+    "is downloaded once) and with the app's own engine on the same KoSIT XRechnung 3.0.2 configuration, flagging any disagreement, and saves the XRechnung next to the invoice (Rechnung.pdf -> Rechnung.xml; edits overwrite it in place). " +
+    "Results appear inside the chat (both verdicts, findings, editable fields, PDF preview), and an overview lists every invoice, in the chat or in the browser. " +
     "Scans and photos are read with Docling: a locally installed docling command, or the built-in Granite-Docling model (macOS on Apple silicon, " +
     "Windows x64; downloaded once from Hugging Face), otherwise Claude reads the page images. Validation and conversion run on this computer.",
   author: { name: "sparkle-build" },
@@ -103,17 +103,24 @@ const manifest = {
     mcp_config: { command: "node", args: ["${__dirname}/server/index.cjs"], env: {} },
   },
   tools: [
-    { name: "convert_to_xrechnung", description: "Convert one PDF/CSV/XML invoice to XRechnung and validate it; outputs go to a folder named after the file" },
-    { name: "convert_folder_to_xrechnung", description: "Convert every invoice in a folder (one output folder each) and write a pass/fail summary" },
+    { name: "convert_to_xrechnung", description: "Convert one PDF/CSV/XML invoice to XRechnung and validate it; the XML is saved next to the file" },
+    { name: "convert_folder_to_xrechnung", description: "Convert every invoice in a folder (each XML next to its file) and show a pass/fail table" },
     { name: "validate_xrechnung", description: "Validate a UBL/CII invoice XML with the official KoSIT validator and the app's engine" },
-    { name: "build_xrechnung", description: "Build and validate an XRechnung from (corrected) invoice fields" },
+    { name: "build_xrechnung", description: "Build and validate an XRechnung from (corrected) invoice fields; updates the XML in place" },
+    { name: "open_xrechnung_overview", description: "Overview of every invoice handled so far, in the chat or in the browser" },
+    { name: "show_xrechnung", description: "One invoice from the overview (used by the view, not by Claude)" },
     { name: "read_invoice_pdf", description: "PDF preview for the result view (used by the view, not by Claude)" },
   ],
   prompts: [{
     name: "xrechnung",
     description: "Convert an invoice (PDF, CSV, XML) to XRechnung 3.0 and validate it with the official KoSIT validator and the app's validator",
     arguments: ["file"],
-    text: "Turn the invoice file or folder at ${arguments.file} into valid XRechnung 3.0 with convert_to_xrechnung (one file), convert_folder_to_xrechnung (a folder), validate_xrechnung (check an XML) and build_xrechnung (corrected fields). Report both validators' verdicts (KoSIT is authoritative), name each missing field and ask only for values not in the document.",
+    text: "Turn the invoice file or folder at ${arguments.file} into valid XRechnung 3.0 with convert_to_xrechnung (one file), convert_folder_to_xrechnung (a folder), validate_xrechnung (check an XML) and build_xrechnung (corrected fields, with the XRechnung XML as file so it is updated in place). Report both validators' verdicts (KoSIT is authoritative), name each missing field and ask only for values not in the document.",
+  }, {
+    name: "uebersicht",
+    description: "Overview of every converted or validated invoice",
+    arguments: [],
+    text: "Call open_xrechnung_overview and show me the overview of my XRechnungen. Keep your text answer to one line; I can see the view.",
   }],
   compatibility: { platforms: ["darwin", "win32", "linux"], runtimes: { node: ">=22.13.0" } },
 };
