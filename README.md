@@ -1,241 +1,112 @@
-# pdf-md-xml: XRechnung converter & validator (browser-only)
+# XRechnung Validator for Claude: install and use
 
-A Vite + TypeScript web app that runs **entirely in the browser**. Drop in an invoice as **PDF, PNG/JPG, CSV or any
-XML**: it is converted to an **XRechnung 3.0 e-invoice (UBL 2.1)**, validated the way the official KoSIT validator
-does it, and the invoice **PDF is regenerated** for preview, with the XML attached so the PDF can be dropped in
-again. No server: nothing leaves the device. The only outside download is the Granite-Docling model,
-and only if Docling is used.
+XRechnung Validator turns invoices into valid German e-invoices (XRechnung 3.0). It accepts PDF, photo, CSV or XML
+files. Every result is checked twice: by the official KoSIT validator, and by a second validator that uses the same
+KoSIT rules. Everything runs on your computer, and your invoices are not uploaded anywhere.
 
-```bash
-npm install
-npm run dev        # http://localhost:5173 (compiles the KoSIT stylesheets on first run, ~45 s, then cached)
-npm run build      # static site in dist/ (host it anywhere, or `npm run preview`)
-npm run pack:extension   # Claude Desktop extension -> build/xrechnung-validator-<version>.mcpb
-npm test           # vitest: KoSIT pipeline, conversions, PDF round trip, DocTags
-XRECHNUNG_TESTSUITE=…/xrechnung-testsuite/src/test/business-cases/standard npx vitest run test/testsuite.test.ts
+## 1. What you need
+- **Claude Desktop** (macOS or Windows), signed in. The extension does not run on claude.ai in the browser or in the
+  mobile apps.
+- **Java 11 or newer**, recommended. The official KoSIT validator runs on Java. If Java isn't installed, the extension
+  downloads a Java runtime (Eclipse Temurin, about 50 MB) once on first use. That needs internet access.
+  - To check whether you have Java, open a terminal and run `java -version`.
+  - To install Java yourself, get it from https://adoptium.net (choose "Temurin 21 LTS").
+- Two files from the [Releases page](https://github.com/sparkle-build/pdf-md-xml/releases) (latest version):
+  - `xrechnung-validator-<version>.mcpb` (the extension)
+  - `xrechnung-skill.zip` (the skill)
+
+  The repository is private. If you can't open the link, ask the person who shared it to send you the two files.
+
+## 2. Install the extension
+1. If an older version is installed, remove it first. Go to Claude Desktop → **Settings → Extensions**, then remove
+   **XRechnung Validator**, or an older name such as **pdf-md-xml** or **XRechnung Converter & Validator**.
+2. Double-click `xrechnung-validator-<version>.mcpb`. Or go to **Settings → Extensions → Advanced settings →
+   Install extension…** and pick the file.
+3. Confirm the installation. Make sure the extension is switched **on**.
+4. Restart Claude Desktop.
+
+## 3. Install the skill
+The skill teaches Claude the steps: convert, report both verdicts, ask only for missing values, and rebuild.
+1. In Claude, go to **Settings → Capabilities → Skills** and click **Upload skill**.
+2. Pick `xrechnung-skill.zip`. Don't unzip it.
+3. Make sure the skill **xrechnung** is switched on.
+
+If you had an older `xrechnung` skill, delete it first, or replace it with the new upload.
+
+*Claude Code users:* install the skill as a plugin instead with
+`/plugin marketplace add sparkle-build/pdf-md-xml` and then `/plugin install xrechnung@xrechnung-tools`.
+
+## 4. Use it
+In a new chat in Claude Desktop, type `/xrechnung` followed by the file or folder. Or just ask in plain words:
+
+```
+/xrechnung /Users/me/Rechnungen/Schlussrechnung 17.pdf
+Make an XRechnung from ~/Rechnungen/Schlussrechnung 17.pdf
+Convert all invoices in ~/Rechnungen to XRechnung
+Validate ~/Downloads/rechnung.xml
 ```
 
-## Two validators on every check
-Every validation runs twice, and the results are shown side by side:
+Use the full path of the file. On a Mac, you can drag the file into Terminal to see its path, or right-click it,
+hold ⌥ and choose "Copy … as Pathname". On Windows, Shift + right-click the file and choose "Copy as path".
 
-1. **The official KoSIT validator** ([itplr-kosit/validator](https://github.com/itplr-kosit/validator) 1.6.3, Java),
-   running the unmodified XRechnung 3.0.2 configuration. Its result is the authoritative one.
-2. **The app's own validator**, which runs the same KoSIT configuration with SaxonJS and libxml2 (see below). It is
-   the only one that works on a plain static host.
+**One file:** Claude converts it, and the result appears right in the chat. You see:
+- the verdict of the official KoSIT validator and of the app validator (green = valid, red = invalid);
+- the list of errors;
+- the invoice fields, with the fields that cause errors marked in red;
+- a preview of the generated PDF.
 
-Any difference in verdict, scenario or findings (rule id and level) is flagged.
-- **Agreement:** all 66 official test-suite samples, plus all of them after conversion, give identical results in
-  both validators (`test/kosit-java.test.ts`).
-- **Two app bugs found this way and fixed:**
-  - SaxonJS's big-integer `mod` broke the IBAN check (BR-DE-19/20).
-  - The app had derived finding levels itself, instead of taking them from the report.
+**A whole folder:** every invoice in the folder is converted, and the chat shows a table with valid/invalid for each
+file. The same table is saved as `Zusammenfassung.csv` in the folder; it opens in Excel. Files that were already
+converted are skipped.
 
-**Where the KoSIT validator runs.** Java cannot run in a browser, so a local server runs it as a daemon on 127.0.0.1:
-the Claude extension (every tool), or `npm run dev` / `npm run preview` (`/api/kosit`).
-On a static host the UI says the official check could not run.
+**Scans and photos** (PNG/JPG, or PDFs without selectable text): Claude reads the invoice from the image. Check the
+values it read. Claude asks you for anything that isn't on the document.
 
-**What users need:** Java 11 or newer.
-- If it is installed (JAVA_HOME, PATH or the macOS java_home), it is used.
-- Otherwise the extension downloads an Eclipse Temurin JRE 21 once (about 50 MB, from Adoptium) into the user cache
-  folder.
-- The KoSIT jar itself is bundled with the extension. In dev it is downloaded once from Maven Central, with its
-  sha256 checked.
-- The first check starts Java (about 10 s); after that each check takes well under a second.
+## 5. Fix missing fields
+Invoices are often rejected because a value isn't on the document. Typical examples are the buyer's e-mail address
+(BT-49), the seller's e-mail address (BT-34), the Leitweg-ID (BT-10), the IBAN (BT-84) or the seller's VAT ID
+(BT-31). You have two ways to add them:
+- **In the chat view:** open "Fehlende Angaben ergänzen", fill in the red fields and click **Neu erstellen und
+  prüfen**. The XRechnung is rebuilt and checked again by both validators.
+- **By telling Claude**, for example: "The buyer's e-mail is rechnung@gemeinde.example and the Leitweg-ID is
+  991-12345-67". Claude rebuilds the XRechnung and checks it again.
 
-## What runs where (app validator and UI: all client-side)
-| Step | Library |
-|---|---|
-| PDF text layer, rendering, attachments | pdf.js (`pdfjs-dist`) |
-| Scans / images → Markdown | **Granite-Docling-258M on WebGPU** (`@huggingface/transformers`), DocTags → Markdown in `src/core/doctags.ts` |
-| XML Schema (UBL 2.1, CII D16B, KoSIT framework XSDs) | libxml2 compiled to WebAssembly (`xmllint-wasm`) |
-| Schematron (EN 16931 + XRechnung 3.0.2) and the report XSL | SaxonJS 2.7, running the KoSIT XSLTs precompiled to SEF by `xslt3` at build time |
-| Invoice model, UBL writer, UBL/CII readers, money | TypeScript + `decimal.js-light` (no floats) |
-| Rebuilt invoice PDF with the XML attached | `pdf-lib` |
+Repeat until both validators show **gültig** (valid). The official KoSIT verdict is the one that counts.
 
-## What the KoSIT XSDs are, and what is validated
-The XSDs in [`itplr-kosit/validator/src/main/model/xsd`](https://github.com/itplr-kosit/validator/tree/main/src/main/model/xsd)
-are the validator's own *framework* schemas, not invoice schemas: `scenarios.xsd` checks the configuration at
-start-up, `createReportInput.xsd` (+ `svrl-kosit.xsd`, `xml.xsd`) checks the intermediate result of every run.
-The invoice rules come from **KoSIT validator-configuration-xrechnung v2026-08-31 (XRechnung 3.0.2)**, vendored
-in `kosit/config`. `src/core/validator.ts` ports the Java `DefaultCheck` pipeline: scenario match → XSD →
-Schematron (skipped after schema errors) → createReportInput → report XSL → accept/reject and the official HTML
-*Prüfbericht*.
-
-Checked against the [XRechnung test suite](https://github.com/itplr-kosit/xrechnung-testsuite): all **66/66**
-"standard" samples are accepted as-is. **54/66** stay valid after conversion through the editable model; the other
-12 use features the converter does not carry over (see the limits below).
-
-### Where the browser differs from the Java KoSIT validator
-- **Same rules, different engines.** Saxon-HE (Java) is replaced by SaxonJS and Xerces by libxml2. Results
-  match on the test suite, but these are different implementations, so a rare edge case could differ.
-- **Two patched stylesheets (app validator only; the Java validator uses the originals).**
-  - `xr:checkIBAN` computes `xs:integer(<up to 34 digits>) mod 97`, which SaxonJS gets wrong. The patched copy
-    computes the same value in 7-digit steps.
-  - `default-report.xsl` contains one schema-aware pattern
-  (`element(*, xs:base64Binary)`) that SaxonJS cannot compile. The build swaps it for an element-name match.
-  It only affects how embedded attachments are shortened in the HTML report, not the verdict.
-- **SaxonJS in the browser.** npm only ships the Node build of SaxonJS. It is copied unmodified to `public/saxon/`
-  and loaded as a classic script, with small stand-ins for the Node modules it would use to load files.
-  Saxonica's licence (`public/saxon/LICENSE.txt`) allows redistributing it unmodified as part of an app.
-  Saxonica's dedicated browser build (`SaxonJS2.rt.js`) is a drop-in alternative.
-
-## Readers: text layer vs Docling
-Pick the reader in the upload panel: **Automatisch** (embedded XML, else the text layer, else Docling for scans),
-**Textebene** or **Docling (WebGPU)**. The "Gelesener Text" tab shows what the reader saw.
-
-- **Text layer** (`src/core/pdflayout.ts`): words with their positions are regrouped into visual rows and columns.
-  It reads labelled fields, the sender line and address window, positions by *quantity × price = total*
-  (with continuation lines and negative positions), discounts, prepayments and the VAT rate.
-  It also checks the stated amount due against the recomputed one.
-- **Docling (WebGPU)**: Granite-Docling renders each page to an image and produces DocTags. These are turned into
-  Markdown and read with the same heuristics as any Markdown. It needs a WebGPU browser (current Chrome or Edge,
-  Safari 26+) and downloads about 500 MB once from Hugging Face (cached by the browser).
-  It is much slower than the text layer: seconds to minutes per page.
-
-Accuracy against hand-checked ground truth:
-
-| Document | Text layer | Docling |
-|---|---|---|
-| synthetic construction invoice (`test/samples`) | **100 %** | 21.9 % (earlier measurement) |
-| an 8-page Schlussrechnung (18 fields / 33 positions / 6 amounts) | **100 %** | not measured |
-
-So the text layer stays the default for PDFs that have text. Docling is meant for scans and photos.
-Granite-Docling in the browser has not been measured yet.
-
-## Conversion
-| Input | How |
-|---|---|
-| UBL / CII invoice XML | Validated **as received** (shown separately), then read into the model and re-emitted as XRechnung UBL. |
-| PDF with embedded e-invoice XML (ZUGFeRD / Factur-X / this app's output) | The embedded XML is used directly. |
-| PDF with a text layer | Text-layer reader (above). Construction layouts supported (Schlussrechnung → type 877). |
-| Scans, PNG/JPG/WebP | Granite-Docling (WebGPU) → Markdown → field and line-table heuristics. |
-| CSV | One row per line item with the invoice columns repeated, or two-column key/value. `,` `;` tab `\|`; German or English headers. |
-| Markdown / text, any other XML | Labelled-field heuristics; XML element names mapped through a German/English synonym table. |
-
-Everything lands in an **editable form**. Validation errors link to the field (by BT number or rule id), so gaps
-like a missing buyer e-mail or Leitweg-ID can be fixed and re-checked in one click. Downloads: XRechnung XML, the
-rebuilt PDF and the KoSIT report.
-
-### Limits of the converter (the validator itself has none of these)
-- **Covered:** parties, addresses, VAT IDs, contacts, dates, invoice period, Leitweg-ID, order and project reference,
-  SEPA credit transfer, payment terms (incl. `#SKONTO#`), line items with VAT categories S/Z/E/AE/K/G/O,
-  document-level allowances/charges and prepaid amounts.
-- **Not carried over yet:** card and direct-debit payment details, seller identifiers (BT-29/30) and attachments.
-- **Output format:** always a UBL Invoice, never a CreditNote. The rebuilt PDF is a normal PDF with the XML
-  attached, not a PDF/A-3 ZUGFeRD container.
-- **Buyer reference:** if no Leitweg-ID is found, the order or project number is used as BT-10, and a note says so.
-- Text extraction from arbitrary PDFs is heuristic: always review the fields before sending an invoice.
-
-## Install (share these two files)
-**Step-by-step guide for users: [docs/INSTALL.md](docs/INSTALL.md)** (requirements, install, `/xrechnung`, fixing
-missing fields, troubleshooting, uninstall).
-
-Everything is on the [Releases](https://github.com/sparkle-build/pdf-md-xml/releases) page. Each release has two files:
-
-| File | What it is | How to install |
-|---|---|---|
-| `xrechnung-validator-<version>.mcpb` | The Claude Desktop extension: converter, both validators, the result view in the chat | Double-click it, or Claude Desktop → Settings → Extensions → Advanced settings → Install extension… Java 11+ is used if installed, otherwise a JRE is downloaded once. |
-| `xrechnung-skill.zip` | The `xrechnung` skill, which tells Claude how to use the extension's tools (convert, report both verdicts, ask for missing values, rebuild) | Claude → Settings → Capabilities → Skills → Upload skill, and pick the zip (do not unzip it). Then type `/xrechnung` or ask for an XRechnung. |
-
-Install the extension first: the skill only drives its tools. In Claude Code, install the skill as a plugin instead
-(see [Claude Code skill](#claude-code-skill-xrechnung)).
-
-To share the extension and skill with someone, send them the release link. The repository is private, so they need
-read access to it. Otherwise, send them the two files directly.
-
-**Making a release** (maintainers): `npm run release:assets` builds both files into `build/`. Then run:
-```
-gh release create v<version> build/xrechnung-validator-<version>.mcpb build/xrechnung-skill.zip --title "XRechnung Validator <version>" --notes-file docs/INSTALL.md
-```
-
-## Claude Desktop extension (.mcpb)
-The same core also ships as a Claude Desktop extension. Claude Desktop runs it with its built-in Node.
-
-**Install:** see [Install](#install-share-these-two-files).
-
-**Results show up in the chat.** The extension has no separate window or local web page. Each tool's result is an
-[MCP App](https://modelcontextprotocol.io/docs/extensions/apps) view that Claude Desktop renders inline under the
-tool call (`ui://xrechnung-validator/ergebnis.html`, source in `extension/view/`):
-- both verdicts (official KoSIT validator and app validator), whether they agree, and the findings;
-- the invoice fields, with the fields named in the errors marked red. Edit them and press *Neu erstellen und prüfen*:
-  the view calls `build_xrechnung`, shows the new result and tells Claude what changed;
-- a preview of the generated PDF (pdf.js, inside the view);
-- for a folder, the pass/fail table.
-
-Hosts without MCP Apps (e.g. Claude Code) get the same result as text.
-
-**Scans and photos.** There is no OCR in the extension (Granite-Docling needs WebGPU, i.e. a browser). For a PNG/JPG
-or a PDF without a text layer, `convert_to_xrechnung` returns the page images (first 4 pages, scaled to at most
-2000 px) and Claude reads the fields from them, then calls `build_xrechnung`. Claude is told not to invent values
-that are not on the document.
-
-| Tool | What it does |
-|---|---|
-| `convert_to_xrechnung(path, out_dir?)` | Converts one PDF (text layer or embedded XML), CSV, XML or Markdown file. The outputs go into a folder named after the file, next to it (see below). Returns both verdicts, the findings and the extracted fields. Scans and photos come back as images for Claude to read. |
-| `convert_folder_to_xrechnung(path, recursive?)` | Converts every invoice in a folder (one output folder each). It writes `Zusammenfassung.csv` (`;`-separated, opens in Excel) and returns a pass/fail table. Output folders are skipped, and scans or photos are listed as "not read" (convert them one by one so Claude can read them). |
-| `validate_xrechnung(path)` | Checks a UBL/CII XML as-is with both validators. Writes both reports into the file's output folder. |
-| prompt `xrechnung(file)` | Runs the whole flow: convert, report both validators, ask only for missing values, rebuild until both accept. In Claude Desktop it is in the **+** menu under the extension (Desktop does not list MCP prompts as slash commands). In Claude Code it is `/mcp__xrechnung-validator__xrechnung`. |
-| `build_xrechnung(invoice, out_dir)` | Rebuilds from corrected fields, e.g. after Claude adds a missing buyer e-mail or Leitweg-ID, or from the fields Claude read from a scan. Pass the invoice's output folder to update it in place. |
-| `read_invoice_pdf(path)` | Only for the view's PDF preview (hidden from Claude). Returns only PDFs inside an output folder of this extension. |
-
-Output layout for `Rechnungen/Schlussrechnung 17.pdf`:
+## 6. What gets saved
+For `Rechnungen/Schlussrechnung 17.pdf`, a folder with the same name is created next to it:
 ```
 Rechnungen/
-  Schlussrechnung 17.pdf
+  Schlussrechnung 17.pdf             your original (unchanged)
   Schlussrechnung 17/
-    Schlussrechnung 17.xml     XRechnung 3.0 (UBL)
-    Schlussrechnung 17.pdf     readable invoice with the XML attached
-    Pruefbericht-KoSIT.html    official KoSIT validator (Java)
-    Pruefbericht-App.html      app validator
-    Rechnungsdaten.json        extracted fields (input for build_xrechnung)
-  Zusammenfassung.csv          only when a whole folder was converted
+    Schlussrechnung 17.xml           the XRechnung, to send or upload
+    Schlussrechnung 17.pdf           readable invoice with the XML attached
+    Pruefbericht-KoSIT.html          report of the official KoSIT validator
+    Pruefbericht-App.html            report of the app validator
+    Rechnungsdaten.json              the extracted fields
+  Zusammenfassung.csv                only when a whole folder was converted
 ```
-Names are kept as they are, including umlauts and spaces. Characters that are not allowed on Windows, macOS or
-Linux are replaced with `_`.
+Send or upload the **.xml** file. That file is the XRechnung.
 
-To build it yourself, run `npm run pack:extension`, which writes `build/xrechnung-validator-<version>.mcpb`.
-The extension bundles the MCP server (esbuild), the result view (one self-contained HTML file with the MCP Apps
-client and pdf.js), the KoSIT data prepared by `npm run kosit` (`engine/`), the official KoSIT jar with the
-unmodified XRechnung configuration, and the unmodified runtime packages SaxonJS, xmllint-wasm and pdf.js.
-The browser app in this repository is not part of the extension.
+## 7. Troubleshooting
+| Problem | What to do |
+|---|---|
+| `/xrechnung` doesn't appear | Check that the skill is uploaded and switched on (step 3). Start a new chat. You can also just ask "make an XRechnung from …". |
+| Claude says the XRechnung tools are missing | Check that the extension is installed and switched on (step 2), then restart Claude Desktop. |
+| "KoSIT validator: not run" | Java is missing, and the Java download wasn't possible (for example, offline or behind a company proxy). Install Java 11+ from https://adoptium.net and restart Claude Desktop. Until then, only the app validator's result is shown, and it is not official. |
+| The first check takes a while | On first use, Java starts and may be downloaded. That takes about 10–60 s once. Later checks take a few seconds. |
+| No result view in the chat, only text | The view needs a current Claude Desktop, so update the app. The text result contains the same information. |
+| "Could not convert …" | Check the path, including spaces and umlauts. Supported files are PDF, PNG, JPG, WebP, CSV, XML, TXT and MD. |
+| Values read wrong from a PDF | Correct them in the chat view or tell Claude. Always check the fields before you send an invoice. |
+| Two versions of the extension or skill | Remove the old ones (step 2.1 and step 3). Otherwise Claude may use outdated tools. |
 
-## Claude Code skill (`/xrechnung`)
-This repository is also a Claude Code plugin marketplace. The `xrechnung` skill (`plugins/xrechnung/`) walks Claude
-through convert → report both verdicts → ask for missing values → rebuild, using the extension's tools. Install the
-extension first, then in Claude Code:
-```
-/plugin marketplace add sparkle-build/pdf-md-xml
-/plugin install xrechnung@xrechnung-tools
-```
-and type `/xrechnung <invoice or folder>`.
+## 8. Uninstall
+- **Extension:** Settings → Extensions → XRechnung Validator → Remove.
+- **Skill:** Settings → Capabilities → Skills → xrechnung → Delete.
+- **Cached files:** the Java runtime and validator are cached in the user cache folder. You can delete that folder:
+  - macOS: `~/Library/Caches/pdf-md-xml`
+  - Windows: `%LOCALAPPDATA%\pdf-md-xml`
 
-## Layout
-```
-index.html, src/main.ts, src/form.ts, src/rules.ts   UI
-src/api.ts                 in-browser "backend": file → invoice → UBL → validation → PDF (blob URLs)
-src/engines.ts             SaxonJS + xmllint-wasm + /kosit files for the validator
-src/docling.ts             Granite-Docling on WebGPU
-src/node/engines.ts        Node engines (extension, tests)
-extension/server.ts        MCP server of the Claude Desktop extension
-extension/view/            its in-chat result view (MCP App)
-src/node/page-images.ts    page images of scans, handed to Claude to read
-scripts/pack-extension.mjs builds the .mcpb
-scripts/pack-skill.mjs     builds xrechnung-skill.zip from plugins/xrechnung/skills/xrechnung
-src/core/                  environment-neutral core (browser and Node)
-  validator.ts             KoSIT check pipeline
-  model.ts, num.ts         invoice model, totals, VAT breakdown, decimals
-  ubl.ts, readers.ts       XRechnung UBL writer; UBL / CII readers
-  ingest.ts                CSV, generic XML, text/Markdown heuristics, dates
-  pdflayout.ts, pdf.ts     text-layer reader (word positions), PDF attachments
-  doctags.ts               DocTags → Markdown
-  render.ts                invoice PDF (pdf-lib) with the XML attached
-  pipeline.ts              glue, gap-filling notes
-scripts/build-kosit.mjs    compiles the KoSIT XSLTs to SEF, copies XSDs and SaxonJS to public/
-kosit/framework-xsd        the validator's XSDs (Apache-2.0, itplr-kosit/validator)
-kosit/config               XRechnung 3.0.2 validator configuration (Apache-2.0)
-test/                      vitest; test/samples has two official test-suite files (Apache-2.0) and synthetic samples
-```
-
-## License
-MIT, see [LICENSE](LICENSE), for the code in this repository. Bundled third-party parts keep their own licences:
-the KoSIT validator, its XSDs and the XRechnung configuration are Apache-2.0; SaxonJS is under the Saxonica licence.
+---
+Developers: build, architecture, validators and the release process are in [docs/INSTALL.md](docs/INSTALL.md).
+Licence: MIT for this repository's code ([LICENSE](LICENSE)); the bundled KoSIT validator and configuration are Apache-2.0, SaxonJS is under the Saxonica licence.
