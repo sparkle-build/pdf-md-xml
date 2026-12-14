@@ -127,6 +127,9 @@ rebuilt PDF and the KoSIT report.
 - Text extraction from arbitrary PDFs is heuristic: always review the fields before sending an invoice.
 
 ## Install (share these two files)
+**Step-by-step guide for users: [docs/INSTALL.md](docs/INSTALL.md)** (requirements, install, `/xrechnung`, fixing
+missing fields, troubleshooting, uninstall).
+
 Everything is on the [Releases](https://github.com/sparkle-build/pdf-md-xml/releases) page. Each release has two files:
 
 | File | What it is | How to install |
@@ -142,7 +145,7 @@ read access to it. Otherwise, send them the two files directly.
 
 **Making a release** (maintainers): `npm run release:assets` builds both files into `build/`. Then run:
 ```
-gh release create v<version> build/xrechnung-validator-<version>.mcpb build/xrechnung-skill.zip --title "XRechnung Validator <version>" --notes-file <notes.md>
+gh release create v<version> build/xrechnung-validator-<version>.mcpb build/xrechnung-skill.zip --title "XRechnung Validator <version>" --notes-file docs/INSTALL.md
 ```
 
 ## Claude Desktop extension (.mcpb)
