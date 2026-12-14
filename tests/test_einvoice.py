@@ -107,3 +107,33 @@ def test_parse_date():
 def test_from_dict_roundtrip():
     inv = process(SAMPLES / "invoice.csv").invoice
     assert to_ubl(Invoice.from_dict(inv.to_dict())) == to_ubl(inv)
+
+
+def test_construction_final_invoice_from_text_pdf():
+    """Labels/values in separate text boxes, fake-bold letterhead, positions with continuation lines,
+    a percentage discount, prepayments and a negative position (synthetic, see make_sample_pdf.py)."""
+    o = process(SAMPLES / "construction-final-invoice.pdf")
+    inv = o.invoice
+    assert (inv.number, inv.issue_date, inv.type_code) == ("SR-2026/017", "2026-12-01", "877")
+    assert (inv.period_start, inv.period_end, inv.project_reference) == ("2026-10-01", "2026-11-30", "P-4711")
+    assert (inv.seller.name, inv.seller.street, inv.seller.postcode) == ("Holzbau Beispiel GmbH", "Werkstraße 4", "98765")
+    assert (inv.buyer.name, inv.buyer.street, inv.buyer.city) == ("Gemeinde Musterdorf Bauamt", "Rathausplatz 1", "Musterdorf")
+    assert (inv.seller.vat_id, inv.seller.tax_number, inv.iban) == ("DE999999999", "123/456/78901", "DE02120300000000202051")
+    assert (inv.seller.contact_name, inv.seller.phone) == ("Petra Probe", "0123/45678")
+    assert [(l.quantity, l.unit) for l in inv.lines] == [("1", "LS"), ("18.5", "MTK"), ("12", "HUR"), ("1", "LS")]
+    assert inv.lines[1].name == "Holzkonstruktion Carport inkl. Montage und Befestigungsmittel"
+    t = inv.totals()
+    assert (t["net"], t["allowances"], t["tax"], t["gross"], t["prepaid"], t["payable"]) == tuple(
+        Decimal(x) for x in ("5541.40", "166.24", "1021.28", "6396.44", "3570.00", "2826.44"))
+    assert any("matches the document" in n for n in o.notes)
+    # the PDF carries no e-mail addresses; those are the only gaps
+    assert {m.code for m in o.validation.errors} == {"PEPPOL-EN16931-R020", "PEPPOL-EN16931-R010", "BR-DE-7"}
+    inv.seller.email, inv.buyer.email = "rechnung@holzbau.example", "bauamt@musterdorf.example"
+    from einvoice.pipeline import build
+    fixed = build(inv)
+    assert fixed.validation.accepted, [m.as_dict() for m in fixed.validation.errors]
+    xml = etree.fromstring(fixed.xml.encode())
+    ns = {"cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+          "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
+    assert xml.findtext("cac:LegalMonetaryTotal/cbc:PayableAmount", namespaces=ns) == "2826.44"
+    assert xml.findtext("cac:AllowanceCharge/cbc:MultiplierFactorNumeric", namespaces=ns) == "3"

@@ -33,7 +33,8 @@ v2026-08-31 (XRechnung 3.0.2)**, vendored in `resources/kosit/config`:
 |---|---|
 | UBL / CII invoice XML | Validated **as received** (shown separately), then read into the model and re-emitted as XRechnung UBL. |
 | PDF with embedded e-invoice XML (ZUGFeRD / Factur-X / our own output) | The embedded XML is used directly. |
-| Other PDF, PNG/JPG | Docling (OCR for images) → Markdown → heuristic field + line-table extraction. Falls back to plain PDF text if Docling isn't installed. |
+| PDF with a text layer | Word positions (pdfplumber) regrouped into visual rows/columns: labelled fields (Rechnungsnr., Datum, Leistungszeitraum, Projektnr., Ansprechpartner, Steuernr., USt-IdNr., IBAN …), sender line + address window for seller/buyer, positions recognised by *quantity × price = total* (with continuation lines and negative "Wegfall" positions), discounts ("5 % Nachlass"), prepayments ("Summe Abschlagszahlungen"), VAT rate; the stated amount due is checked against the recomputed one. Handles construction-style layouts (Schlussrechnung → type 877). |
+| Scans, PNG/JPG | Docling (OCR) → Markdown → heuristic field + line-table extraction. |
 | CSV | One row per line item with invoice columns repeated (see `tests/samples/invoice.csv`), or two-column key/value. `,` `;` tab and `\|` delimiters; German or English headers. |
 | Any other XML | Element names mapped through a German/English synonym table; repeated groups with quantity/price become line items. |
 
@@ -42,12 +43,13 @@ so gaps such as a missing buyer e-mail or Leitweg-ID are fixed in the UI and re-
 Downloads: XRechnung XML, rebuilt PDF, KoSIT report.
 
 ### Limits of the converter (the validator itself has none of these)
-The model covers the common EN 16931 subset: parties, addresses, VAT IDs, contacts, dates, Leitweg-ID, order ref,
-SEPA credit transfer, payment terms (incl. `#SKONTO#`), line items with VAT categories S/Z/E/AE/K/G/O.
-Not carried over yet: document-level allowances/charges, prepaid amounts, card / direct-debit payment details,
-seller identifiers (BT-29/30), attachments, invoice periods. Of the 66 official samples, 54 still validate after the
-round trip through the converter; the other 12 use those features. Totals are always recomputed from the lines;
-a note appears when the uploaded total differs. Output is UBL Invoice (not CreditNote); the rebuilt PDF is a
+The model covers the common EN 16931 subset: parties, addresses, VAT IDs, contacts, dates, invoice period,
+Leitweg-ID, order and project ref, SEPA credit transfer, payment terms (incl. `#SKONTO#`), line items with VAT
+categories S/Z/E/AE/K/G/O, document-level allowances/charges and prepaid amounts.
+Not carried over yet: card / direct-debit payment details, seller identifiers (BT-29/30), attachments. Of the 66
+official samples, 54 still validate after the round trip through the converter; the other 12 use those features.
+Totals are always recomputed; a note says whether the document's amount due matches.
+If no Leitweg-ID is found, the order or project number is used as buyer reference (BT-10), with a note. Output is UBL Invoice (not CreditNote); the rebuilt PDF is a
 normal PDF with the XML attached, not a PDF/A-3 ZUGFeRD container.
 
 ## Claude extension tools
@@ -59,7 +61,7 @@ normal PDF with the XML attached, not a PDF/A-3 ZUGFeRD container.
 ## Dev
 ```bash
 uv run src/webapp.py                     # web UI on :8765 (PORT=… to change, --no-browser)
-uv run --group dev pytest -q tests       # 14 tests: official samples, rule errors, CSV/XML/PDF conversion, PDF round trip
+uv run --group dev pytest -q tests       # official samples, rule errors, CSV/XML/PDF conversion, PDF round trip
 npx @modelcontextprotocol/inspector uv run src/server.py
 npx @anthropic-ai/mcpb validate manifest.json
 npx @anthropic-ai/mcpb pack              # -> pdf-md-xml-0.2.0.mcpb
@@ -74,6 +76,8 @@ src/einvoice/validator.py              KoSIT check pipeline (lxml + Saxon-HE)
 src/einvoice/model.py                  invoice model + XRechnung UBL writer
 src/einvoice/readers.py                UBL / CII → model
 src/einvoice/ingest.py                 PDF / image / CSV / generic XML / text → model
+src/einvoice/pdflayout.py              text-layer PDFs: fields and positions from word coordinates
+tests/make_sample_pdf.py               builds the synthetic sample PDFs
 src/einvoice/render.py                 model → PDF (XML attached)
 resources/kosit/framework-xsd          the validator's XSDs (Apache-2.0, itplr-kosit/validator)
 resources/kosit/config                 XRechnung 3.0.2 validator configuration (Apache-2.0)

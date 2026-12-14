@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from lxml import etree
 
-from .model import Invoice, Line, Party
+from .model import Allowance, Invoice, Line, Party
 
 NS = {
     "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
@@ -64,7 +64,18 @@ def read_ubl(root: etree._Element) -> Invoice:
         exemption_reason=_t(root, "cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory/cbc:TaxExemptionReason"),
         seller=_ubl_party(_first(root, "cac:AccountingSupplierParty/cac:Party")),
         buyer=_ubl_party(_first(root, "cac:AccountingCustomerParty/cac:Party")),
+        period_start=_t(root, "cac:InvoicePeriod/cbc:StartDate"),
+        period_end=_t(root, "cac:InvoicePeriod/cbc:EndDate"),
+        project_reference=_t(root, "cac:ProjectReference/cbc:ID"),
+        prepaid_amount=_t(root, "cac:LegalMonetaryTotal/cbc:PrepaidAmount"),
     )
+    for ac in root.xpath("cac:AllowanceCharge", namespaces=NS):
+        inv.allowances.append(Allowance(
+            reason=_t(ac, "cbc:AllowanceChargeReason") or _t(ac, "cbc:AllowanceChargeReasonCode"),
+            amount=_t(ac, "cbc:Amount") or "0", percent=_t(ac, "cbc:MultiplierFactorNumeric"),
+            base=_t(ac, "cbc:BaseAmount"), vat_category=_t(ac, "cac:TaxCategory/cbc:ID") or "S",
+            vat_rate=_t(ac, "cac:TaxCategory/cbc:Percent") or "0",
+            charge="true" if _t(ac, "cbc:ChargeIndicator") == "true" else ""))
     for il in root.xpath("cac:InvoiceLine | cac:CreditNoteLine", namespaces=NS):
         qty = _first(il, "cbc:InvoicedQuantity | cbc:CreditedQuantity")
         price = _t(il, "cac:Price/cbc:PriceAmount")
@@ -128,7 +139,18 @@ def read_cii(root: etree._Element) -> Invoice:
         exemption_reason=_t(stl, "ram:ApplicableTradeTax/ram:ExemptionReason"),
         seller=_cii_party(_first(agr, "ram:SellerTradeParty") if agr is not None else None),
         buyer=_cii_party(_first(agr, "ram:BuyerTradeParty") if agr is not None else None),
+        period_start=_date102(_t(stl, "ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString")),
+        period_end=_date102(_t(stl, "ram:BillingSpecifiedPeriod/ram:EndDateTime/udt:DateTimeString")),
+        project_reference=_t(agr, "ram:SpecifiedProcuringProject/ram:ID"),
+        prepaid_amount=_t(stl, "ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TotalPrepaidAmount"),
     )
+    for ac in (stl.xpath("ram:SpecifiedTradeAllowanceCharge", namespaces=NS) if stl is not None else []):
+        inv.allowances.append(Allowance(
+            reason=_t(ac, "ram:Reason") or _t(ac, "ram:ReasonCode"),
+            amount=_t(ac, "ram:ActualAmount") or "0", percent=_t(ac, "ram:CalculationPercent"),
+            base=_t(ac, "ram:BasisAmount"), vat_category=_t(ac, "ram:CategoryTradeTax/ram:CategoryCode") or "S",
+            vat_rate=_t(ac, "ram:CategoryTradeTax/ram:RateApplicablePercent") or "0",
+            charge="true" if _t(ac, "ram:ChargeIndicator/udt:Indicator") == "true" else ""))
     for li in (tx.xpath("ram:IncludedSupplyChainTradeLineItem", namespaces=NS) if tx is not None else []):
         qty = _first(li, "ram:SpecifiedLineTradeDelivery/ram:BilledQuantity")
         inv.lines.append(Line(

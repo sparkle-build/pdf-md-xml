@@ -18,9 +18,11 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from .model import Invoice, Party, dec, money
 
 UNIT_LABEL = {"C62": "Stk", "H87": "Stk", "HUR": "Std", "DAY": "Tag", "KGM": "kg", "MTR": "m", "LTR": "l",
-              "LS": "psch", "MON": "Monat", "XPP": "Stk"}
+              "LS": "psch", "MON": "Monat", "XPP": "Stk",
+              "MTK": "m²", "MTQ": "m³", "TNE": "t", "KMT": "km"}
 TYPE_LABEL = {"380": "Rechnung / Invoice", "381": "Gutschrift / Credit note", "384": "Korrekturrechnung / Corrected invoice",
-              "326": "Teilrechnung / Partial invoice", "875": "Teilschlussrechnung", "877": "Schlussrechnung / Final invoice"}
+              "326": "Teilrechnung / Partial invoice", "875": "Abschlagsrechnung (Bau)", "876": "Teilschlussrechnung (Bau)",
+              "877": "Schlussrechnung (Bau) / Final invoice"}
 
 
 def _fmt(v, cur: str = "") -> str:
@@ -65,7 +67,9 @@ def render_pdf(inv: Invoice, xml: str | None = None, xml_name: str = "xrechnung.
     story += [head, Spacer(0, 10 * mm)]
 
     meta_rows = [("Rechnungsnr. / Invoice no.", inv.number), ("Datum / Date", _date(inv.issue_date)),
-                 ("Leistungsdatum / Delivery", _date(inv.delivery_date)), ("Fällig / Due", _date(inv.due_date)),
+                 ("Leistungsdatum / Delivery", _date(inv.delivery_date)),
+                 ("Leistungszeitraum / Period", " – ".join(_date(x) for x in (inv.period_start, inv.period_end) if x)),
+                 ("Projektnr. / Project", inv.project_reference), ("Fällig / Due", _date(inv.due_date)),
                  ("Leitweg-ID / Buyer ref.", inv.buyer_reference), ("Bestellnr. / Order", inv.order_reference)]
     meta = Table([[Paragraph(k, small), Paragraph(escape(v), normal)] for k, v in meta_rows if v] or [[""]],
                  colWidths=[38 * mm, 37 * mm])
@@ -95,12 +99,19 @@ def render_pdf(inv: Invoice, xml: str | None = None, xml_name: str = "xrechnung.
     story += [tbl, Spacer(0, 4 * mm)]
 
     t = inv.totals()
-    tot = [["Summe netto / Net total", _fmt(t["net"], cur)]]
+    tot = [["Summe Positionen / Line total", _fmt(t["net"], cur)]]
+    for a in inv.allowances:
+        tot.append([("Zuschlag: " if a.is_charge else "") + (a.reason or "Nachlass"), _fmt(a.signed, cur)])
+    if inv.allowances:
+        tot.append(["Summe netto / Net total", _fmt(t["tax_exclusive"], cur)])
     for cat, rate, base, tax in inv.tax_breakdown():
         label = f"USt {_qty(rate)} % auf {_fmt(base, cur)}" if cat == "S" else f"USt 0 % ({cat}) auf {_fmt(base, cur)}"
         tot.append([label, _fmt(tax, cur)])
-    tot.append(["Gesamtbetrag / Amount due", _fmt(t["gross"], cur)])
-    tt = Table(tot, colWidths=[70 * mm, 30 * mm], hAlign="RIGHT")
+    if t["prepaid"]:
+        tot.append(["Rechnungsbetrag brutto / Invoice total", _fmt(t["gross"], cur)])
+        tot.append(["abzgl. erhaltene Zahlungen / Paid", _fmt(-t["prepaid"], cur)])
+    tot.append(["Zahlbetrag / Amount due", _fmt(t["payable"], cur)])
+    tt = Table(tot, colWidths=[80 * mm, 30 * mm], hAlign="RIGHT")
     tt.setStyle(TableStyle([("ALIGN", (1, 0), (1, -1), "RIGHT"), ("FONT", (0, 0), (-1, -1), "Helvetica", 9),
                             ("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 10.5),
                             ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.black)]))

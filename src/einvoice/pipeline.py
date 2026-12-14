@@ -35,6 +35,11 @@ def fill_defaults(inv: Invoice) -> list[str]:
         if not p.email and p.contact_email:
             p.email = p.contact_email
             notes.append(f"{role} electronic address (BT-34/49) taken from the contact e-mail.")
+    if not inv.buyer_reference and (inv.order_reference or inv.project_reference):
+        inv.buyer_reference = inv.order_reference or inv.project_reference
+        notes.append(f"No Leitweg-ID found: buyer reference (BT-10) set to the "
+                     f"{'order' if inv.order_reference else 'project'} number {inv.buyer_reference}. "
+                     "Replace it if the buyer gave you a Leitweg-ID or another reference.")
     if inv.seller.email and not inv.seller.contact_email:
         inv.seller.contact_email = inv.seller.email
         notes.append("Seller contact e-mail (BT-43) taken from the seller's e-mail address.")

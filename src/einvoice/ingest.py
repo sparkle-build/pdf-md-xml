@@ -455,6 +455,12 @@ def ingest(path: Path) -> tuple[Invoice, list[str], bytes | None]:
             name, xml = att
             inv = read_invoice_xml(etree.fromstring(xml))
             return inv, [f"Used the e-invoice XML embedded in the PDF ({name})."], xml
+    if suffix == ".pdf":
+        from .pdflayout import from_layout, has_text_layer
+
+        if has_text_layer(path):
+            inv, notes = from_layout(path)
+            return inv, notes + ["Fields were read from the PDF's text: review them before exporting."], None
     if suffix in (".pdf", ".png", ".jpg", ".jpeg"):
         text, engine = pdf_text(path)
         inv, notes = from_text(text)

@@ -45,6 +45,31 @@ class Line:
 
 
 @dataclass
+class Allowance:
+    """Document-level allowance (BG-20) or, with charge="true", charge (BG-21)."""
+    reason: str = ""          # BT-97 / BT-104
+    amount: str = "0"         # BT-92 / BT-99
+    percent: str = ""         # BT-94 / BT-101 (optional)
+    base: str = ""            # BT-93 / BT-100 (optional)
+    vat_category: str = "S"   # BT-95 / BT-102
+    vat_rate: str = "19"      # BT-96 / BT-103
+    charge: str = ""          # "true" for a charge
+
+    @property
+    def is_charge(self) -> bool:
+        return str(self.charge).lower() in ("true", "1", "yes", "on")
+
+    @property
+    def signed(self) -> Decimal:
+        a = money(abs(dec(self.amount)))
+        return a if self.is_charge else -a
+
+
+def _rate(cat: str, rate) -> Decimal:
+    return Decimal(0) if cat in ("E", "AE", "K", "G", "O", "Z") else dec(rate)
+
+
+@dataclass
 class Invoice:
     number: str = ""                  # BT-1
     issue_date: str = ""              # BT-2  YYYY-MM-DD
@@ -61,23 +86,33 @@ class Invoice:
     bic: str = ""                     # BT-86
     account_name: str = ""            # BT-85
     exemption_reason: str = ""        # BT-120 (for E/AE/K/G/O categories)
+    period_start: str = ""            # BT-73
+    period_end: str = ""              # BT-74
+    project_reference: str = ""       # BT-11
+    prepaid_amount: str = ""          # BT-113 (e.g. Abschlagszahlungen)
     seller: Party = field(default_factory=Party)
     buyer: Party = field(default_factory=Party)
     lines: list[Line] = field(default_factory=list)
+    allowances: list[Allowance] = field(default_factory=list)
 
     # -- derived totals --------------------------------------------------
     def tax_breakdown(self) -> list[tuple[str, Decimal, Decimal, Decimal]]:
         groups: dict[tuple[str, Decimal], Decimal] = {}
-        for ln in self.lines:
-            rate = dec(ln.vat_rate) if ln.vat_category not in ("E", "AE", "K", "G", "O", "Z") else Decimal(0)
-            key = (ln.vat_category or "S", rate)
-            groups[key] = groups.get(key, Decimal(0)) + ln.net
+        for cat, rate, amount in [(ln.vat_category or "S", ln.vat_rate, ln.net) for ln in self.lines] + \
+                [(a.vat_category or "S", a.vat_rate, a.signed) for a in self.allowances]:
+            key = (cat, _rate(cat, rate))
+            groups[key] = groups.get(key, Decimal(0)) + amount
         return [(cat, rate, base, money(base * rate / 100)) for (cat, rate), base in sorted(groups.items())]
 
     def totals(self) -> dict[str, Decimal]:
-        net = sum((ln.net for ln in self.lines), Decimal(0))
-        tax = sum((t[3] for t in self.tax_breakdown()), Decimal(0))
-        return {"net": money(net), "tax": money(tax), "gross": money(net + tax)}
+        net = money(sum((ln.net for ln in self.lines), Decimal(0)))
+        allow = money(sum((-a.signed for a in self.allowances if not a.is_charge), Decimal(0)))
+        charge = money(sum((a.signed for a in self.allowances if a.is_charge), Decimal(0)))
+        excl = net - allow + charge
+        tax = money(sum((t[3] for t in self.tax_breakdown()), Decimal(0)))
+        prepaid = money(dec(self.prepaid_amount))
+        return {"net": net, "allowances": allow, "charges": charge, "tax_exclusive": excl, "tax": tax,
+                "gross": excl + tax, "prepaid": prepaid, "payable": excl + tax - prepaid}
 
     # -- (de)serialisation for the UI ------------------------------------
     def to_dict(self) -> dict:
@@ -90,7 +125,8 @@ class Invoice:
         def pick(klass, src):
             names = {f.name for f in fields(klass)}
             return {k: ("" if v is None else str(v)) for k, v in (src or {}).items() if k in names}
-        inv = cls(**{k: v for k, v in pick(cls, d).items() if k not in ("seller", "buyer", "lines")})
+        inv = cls(**{k: v for k, v in pick(cls, d).items() if k not in ("seller", "buyer", "lines", "allowances")})
+        inv.allowances = [Allowance(**pick(Allowance, a)) for a in d.get("allowances") or []]
         inv.seller = Party(**pick(Party, d.get("seller")))
         inv.buyer = Party(**pick(Party, d.get("buyer")))
         inv.lines = [Line(**pick(Line, ln)) for ln in d.get("lines") or []]
@@ -150,8 +186,14 @@ def to_ubl(inv: Invoice) -> str:
     cbc(root, "Note", inv.note)
     cbc(root, "DocumentCurrencyCode", cur)
     cbc(root, "BuyerReference", inv.buyer_reference)
+    if inv.period_start or inv.period_end:
+        per = cac(root, "InvoicePeriod")
+        cbc(per, "StartDate", inv.period_start)
+        cbc(per, "EndDate", inv.period_end)
     if inv.order_reference:
         cbc(cac(root, "OrderReference"), "ID", inv.order_reference)
+    if inv.project_reference:
+        cbc(cac(root, "ProjectReference"), "ID", inv.project_reference)
 
     for role, p in (("AccountingSupplierParty", inv.seller), ("AccountingCustomerParty", inv.buyer)):
         party = cac(cac(root, role), "Party")
@@ -192,6 +234,23 @@ def to_ubl(inv: Invoice) -> str:
             terms += "\n"
         cbc(cac(root, "PaymentTerms"), "Note", terms)
 
+    for a in inv.allowances:
+        ac = cac(root, "AllowanceCharge")
+        cbc(ac, "ChargeIndicator", "true" if a.is_charge else "false")
+        cbc(ac, "AllowanceChargeReason", a.reason or ("Zuschlag" if a.is_charge else "Nachlass"))
+        amount = money(abs(dec(a.amount)))
+        pct, base = dec(a.percent), money(abs(dec(a.base)))
+        consistent = pct and base and money(base * pct / 100) == amount
+        if consistent:
+            cbc(ac, "MultiplierFactorNumeric", num(pct))
+        amt(ac, "Amount", amount)
+        if consistent:
+            amt(ac, "BaseAmount", base)
+        tc = cac(ac, "TaxCategory")
+        cbc(tc, "ID", a.vat_category or "S")
+        cbc(tc, "Percent", num(_rate(a.vat_category, a.vat_rate)))
+        cbc(cac(tc, "TaxScheme"), "ID", "VAT")
+
     t = inv.totals()
     tt = cac(root, "TaxTotal")
     amt(tt, "TaxAmount", t["tax"])
@@ -208,25 +267,34 @@ def to_ubl(inv: Invoice) -> str:
 
     lmt = cac(root, "LegalMonetaryTotal")
     amt(lmt, "LineExtensionAmount", t["net"])
-    amt(lmt, "TaxExclusiveAmount", t["net"])
+    amt(lmt, "TaxExclusiveAmount", t["tax_exclusive"])
     amt(lmt, "TaxInclusiveAmount", t["gross"])
-    amt(lmt, "PayableAmount", t["gross"])
+    if any(not a.is_charge for a in inv.allowances):
+        amt(lmt, "AllowanceTotalAmount", t["allowances"])
+    if any(a.is_charge for a in inv.allowances):
+        amt(lmt, "ChargeTotalAmount", t["charges"])
+    if t["prepaid"]:
+        amt(lmt, "PrepaidAmount", t["prepaid"])
+    amt(lmt, "PayableAmount", t["payable"])
 
     for i, ln in enumerate(inv.lines, 1):
         il = cac(root, "InvoiceLine")
         cbc(il, "ID", str(i))
-        cbc(il, "InvoicedQuantity", num(ln.quantity), unitCode=ln.unit or "C62")
+        qty, price = dec(ln.quantity), dec(ln.unit_price)
+        if price < 0:  # BR-27: item price must not be negative; a credit position gets a negative quantity
+            qty, price = -qty, -price
+        cbc(il, "InvoicedQuantity", num(qty), unitCode=ln.unit or "C62")
         amt(il, "LineExtensionAmount", ln.net)
         item = cac(il, "Item")
         cbc(item, "Description", ln.description)
         cbc(item, "Name", ln.name)
         ctc = cac(item, "ClassifiedTaxCategory")
         cbc(ctc, "ID", ln.vat_category or "S")
-        cat_rate = Decimal(0) if ln.vat_category in ("E", "AE", "K", "G", "O", "Z") else dec(ln.vat_rate)
+        cat_rate = _rate(ln.vat_category, ln.vat_rate)
         if ln.vat_category != "O":  # BR-O-05: no line rate for "not subject to VAT"
             cbc(ctc, "Percent", num(cat_rate))
         cbc(cac(ctc, "TaxScheme"), "ID", "VAT")
-        cbc(cac(il, "Price"), "PriceAmount", num(ln.unit_price), currencyID=cur)
+        cbc(cac(il, "Price"), "PriceAmount", num(price), currencyID=cur)
 
     etree.indent(root)
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8").decode("utf-8")

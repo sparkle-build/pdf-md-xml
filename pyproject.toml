@@ -9,6 +9,7 @@ dependencies = [
     "lxml>=5",
     "saxonche>=12.5",       # Saxon-HE: runs the XSLT 2.0 Schematron of EN16931 / XRechnung
     "pypdf>=5",             # embedded XML in PDFs (ZUGFeRD/Factur-X, and our own output)
+    "pdfplumber>=0.11",     # word positions for text-based PDFs
     "starlette>=0.40",
     "uvicorn>=0.30",
     "python-multipart>=0.0.9",

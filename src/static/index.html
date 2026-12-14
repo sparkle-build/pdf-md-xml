@@ -105,9 +105,13 @@
         <div><label>Leistungsdatum <span class="bt">BT-72</span></label><input name="delivery_date" type="date"></div>
         <div><label>Leitweg-ID / Käuferreferenz <span class="bt">BT-10</span></label><input name="buyer_reference"></div>
         <div><label>Bestellnummer <span class="bt">BT-13</span></label><input name="order_reference"></div>
+        <div><label>Leistungszeitraum von <span class="bt">BT-73</span></label><input name="period_start" type="date"></div>
+        <div><label>Leistungszeitraum bis <span class="bt">BT-74</span></label><input name="period_end" type="date"></div>
+        <div><label>Projektnummer <span class="bt">BT-11</span></label><input name="project_reference"></div>
         <div><label>Rechnungsart <span class="bt">BT-3</span></label>
           <select name="type_code"><option value="380">380 Rechnung</option><option value="326">326 Teilrechnung</option>
-            <option value="384">384 Korrekturrechnung</option><option value="875">875 Teilschlussrechnung</option><option value="877">877 Schlussrechnung</option></select></div>
+            <option value="381">381 Gutschrift</option><option value="384">384 Korrekturrechnung</option>
+            <option value="875">875 Abschlagsrechnung (Bau)</option><option value="876">876 Teilschlussrechnung (Bau)</option><option value="877">877 Schlussrechnung (Bau)</option></select></div>
         <div><label>Währung <span class="bt">BT-5</span></label><input name="currency" maxlength="3"></div>
         <div class="full"><label>Bemerkung <span class="bt">BT-22</span></label><input name="note"></div>
       </div>
@@ -151,8 +155,17 @@
         <thead><tr><th style="width:38%">Bezeichnung</th><th>Menge</th><th>Einheit</th><th>Preis netto</th><th>Kat.</th><th>USt %</th><th></th></tr></thead>
         <tbody id="lines"></tbody>
       </table>
-      <div class="row" style="margin-top:6px"><button type="button" id="addline" class="link">+ Position</button>
-        <span class="spacer"></span><span id="totals" style="font-size:12.5px;color:var(--muted)"></span></div>
+      <div class="row" style="margin-top:6px"><button type="button" id="addline" class="link">+ Position</button></div>
+      <h3>Nachlässe / Zuschläge (Belegebene)</h3>
+      <table class="lines">
+        <thead><tr><th>Art</th><th style="width:40%">Grund</th><th>Betrag netto</th><th>Kat.</th><th>USt %</th><th></th></tr></thead>
+        <tbody id="allowances"></tbody>
+      </table>
+      <div class="row" style="margin-top:6px"><button type="button" id="addallow" class="link">+ Nachlass/Zuschlag</button></div>
+      <div class="grid" style="margin-top:8px">
+        <div><label>Bereits gezahlt (Abschläge, brutto) <span class="bt">BT-113</span></label><input name="prepaid_amount" inputmode="decimal"></div>
+      </div>
+      <div class="row" style="margin-top:8px"><span class="spacer"></span><span id="totals" style="font-size:12.5px;color:var(--muted)"></span></div>
     </form>
   </div>
 
@@ -184,20 +197,20 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const form = $("#form"), linesEl = $("#lines");
+const form = $("#form"), linesEl = $("#lines"), allowEl = $("#allowances");
 let current = null;
 
 // Rule ids / BT numbers in messages -> form fields to highlight
 const BT = { "BT-1":"number","BT-2":"issue_date","BT-3":"type_code","BT-5":"currency","BT-9":"due_date","BT-10":"buyer_reference",
   "BT-13":"order_reference","BT-20":"payment_terms","BT-22":"note","BT-72":"delivery_date","BT-81":"payment_means","BT-84":"iban",
-  "BT-85":"account_name","BT-86":"bic","BT-120":"exemption_reason","BT-27":"seller.name","BT-31":"seller.vat_id","BT-32":"seller.tax_number",
+  "BT-85":"account_name","BT-11":"project_reference","BT-73":"period_start","BT-74":"period_end","BT-113":"prepaid_amount","BT-86":"bic","BT-120":"exemption_reason","BT-27":"seller.name","BT-31":"seller.vat_id","BT-32":"seller.tax_number",
   "BT-34":"seller.email","BT-35":"seller.street","BT-37":"seller.city","BT-38":"seller.postcode","BT-40":"seller.country",
   "BT-41":"seller.contact_name","BT-42":"seller.phone","BT-43":"seller.contact_email","BT-44":"buyer.name","BT-48":"buyer.vat_id",
   "BT-49":"buyer.email","BT-50":"buyer.street","BT-52":"buyer.city","BT-53":"buyer.postcode","BT-55":"buyer.country" };
 const RULE = { "PEPPOL-EN16931-R010":"buyer.email","PEPPOL-EN16931-R020":"seller.email","BR-DE-15":"buyer_reference",
   "BR-DE-2":"seller.contact_name","BR-DE-5":"seller.contact_name","BR-DE-6":"seller.phone","BR-DE-7":"seller.contact_email",
   "BR-DE-3":"seller.city","BR-DE-4":"seller.postcode","BR-DE-8":"buyer.city","BR-DE-9":"buyer.postcode","BR-DE-23-a":"iban",
-  "BR-CO-25":"due_date","BR-06":"seller.name","BR-07":"buyer.name","BR-02":"number","BR-03":"issue_date","BR-16":"lines" };
+  "BR-CO-25":"due_date","BR-S-02":"seller.vat_id","BR-CO-26":"seller.vat_id","BR-61":"iban","BR-DE-16":"seller.vat_id","BR-06":"seller.name","BR-07":"buyer.name","BR-02":"number","BR-03":"issue_date","BR-16":"lines" };
 
 function fieldsFor(m) {
   const out = new Set();
@@ -249,6 +262,7 @@ function setVal(name, v) { const el = form.elements[name]; if (el) el.value = v 
 function fillForm(inv) {
   for (const k of Object.keys(inv)) if (typeof inv[k] !== "object") setVal(k, inv[k]);
   for (const p of ["seller", "buyer"]) for (const k of Object.keys(inv[p] || {})) setVal(`${p}.${k}`, inv[p][k]);
+  allowEl.innerHTML = ""; (inv.allowances || []).forEach(addAllowance);
   linesEl.innerHTML = ""; (inv.lines || []).forEach(addLine);
   if (!(inv.lines || []).length) addLine({});
   updateTotals();
@@ -267,6 +281,20 @@ function addLine(l) {
   linesEl.appendChild(tr);
 }
 $("#addline").onclick = () => { addLine({}); updateTotals(); };
+function addAllowance(a) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><select data-k="charge"><option value="">Nachlass</option><option value="true">Zuschlag</option></select></td>
+    <td><input data-k="reason"></td><td><input data-k="amount" inputmode="decimal"></td>
+    <td><select data-k="vat_category"><option>S</option><option>Z</option><option>E</option><option>AE</option><option>K</option><option>G</option><option>O</option></select></td>
+    <td><input data-k="vat_rate" inputmode="decimal"></td><td><button type="button" class="link" title="Entfernen">×</button></td>`;
+  const d = { charge: "", vat_category: "S", vat_rate: "19", ...a };
+  tr.querySelectorAll("[data-k]").forEach(i => i.value = d[i.dataset.k] ?? "");
+  tr.dataset.percent = d.percent || ""; tr.dataset.base = d.base || "";
+  tr.querySelector("button").onclick = () => { tr.remove(); updateTotals(); };
+  tr.oninput = () => { tr.dataset.percent = ""; tr.dataset.base = ""; updateTotals(); };
+  allowEl.appendChild(tr);
+}
+$("#addallow").onclick = () => { addAllowance({}); updateTotals(); };
 function readForm() {
   const inv = { seller: {}, buyer: {}, lines: [] };
   for (const el of form.elements) {
@@ -276,6 +304,11 @@ function readForm() {
   }
   linesEl.querySelectorAll("tr").forEach(tr => {
     const l = {}; tr.querySelectorAll("[data-k]").forEach(i => l[i.dataset.k] = i.value.trim()); inv.lines.push(l);
+  });
+  inv.allowances = [];
+  allowEl.querySelectorAll("tr").forEach(tr => {
+    const a = { percent: tr.dataset.percent, base: tr.dataset.base };
+    tr.querySelectorAll("[data-k]").forEach(i => a[i.dataset.k] = i.value.trim()); inv.allowances.push(a);
   });
   return inv;
 }
@@ -287,9 +320,15 @@ function updateTotals() {
     const ln = Math.round(n(g("quantity")) * n(g("unit_price")) * 100) / 100;
     net += ln; if (g("vat_category") === "S") tax += ln * n(g("vat_rate")) / 100;
   });
+  allowEl.querySelectorAll("tr").forEach(tr => {
+    const g = k => tr.querySelector(`[data-k=${k}]`).value;
+    const a = Math.abs(n(g("amount"))) * (g("charge") ? 1 : -1);
+    net += a; if (g("vat_category") === "S") tax += a * n(g("vat_rate")) / 100;
+  });
+  const paid = n(form.elements.prepaid_amount.value);
   const cur = form.elements.currency.value || "EUR";
   const f = v => v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  $("#totals").textContent = `Netto ${f(net)} · USt ${f(tax)} · Brutto ${f(net + tax)} ${cur}`;
+  $("#totals").textContent = `Netto ${f(net)} · USt ${f(tax)} · Brutto ${f(net + tax)}` + (paid ? ` · Zahlbetrag ${f(net + tax - paid)}` : "") + ` ${cur} (ca.)`;
 }
 
 // ---- results
