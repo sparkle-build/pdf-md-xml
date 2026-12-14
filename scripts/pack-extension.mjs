@@ -79,7 +79,7 @@ const manifest = {
     "Scans and photos are read by Claude from the page images. Validation and conversion run on this computer.",
   author: { name: "sparkle-build" },
   repository: { type: "git", url: "https://github.com/sparkle-build/pdf-md-xml" },
-  license: "Apache-2.0 (KoSIT validator and configuration); SaxonJS under the Saxonica licence (server/node_modules/saxon-js/LICENSE.txt)",
+  license: "MIT; bundled: Apache-2.0 (KoSIT validator and configuration), SaxonJS under the Saxonica licence (server/node_modules/saxon-js/LICENSE.txt)",
   keywords: ["xrechnung", "e-invoice", "kosit", "ubl", "zugferd", "validator"],
   server: {
     type: "node",

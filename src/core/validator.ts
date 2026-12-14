@@ -2,7 +2,7 @@
 //   1. parse (well-formedness)          4. Schematron: EN16931 + XRechnung, compiled to SaxonJS SEF
 //   2. scenario match (scenarios.xml,   5. createReportInput (checked against createReportInput.xsd) ->
 //      itself checked against scenarios.xsd)   report XSL -> accept/reject + the official HTML Prüfbericht
-//   3. XML Schema via libxml2 (xmllint-wasm), the same engine the Python version used
+//   3. XML Schema via libxml2 (xmllint-wasm)
 // Engines and file access are injected so the same code runs in the browser and in Node (tests, .mcpb).
 import { XMLSerializer } from "@xmldom/xmldom";
 import { parseKositReport } from "./kosit";

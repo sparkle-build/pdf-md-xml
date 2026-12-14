@@ -1,0 +1,8 @@
+{
+  "name": "xrechnung",
+  "version": "1.0.0",
+  "description": "Convert invoices to XRechnung 3.0 and validate them with the XRechnung Validator Desktop extension",
+  "author": { "name": "sparkle-build" },
+  "license": "MIT",
+  "repository": "https://github.com/sparkle-build/pdf-md-xml"
+}

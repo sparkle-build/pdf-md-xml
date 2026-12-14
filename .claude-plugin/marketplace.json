@@ -1,0 +1,11 @@
+{
+  "name": "xrechnung-tools",
+  "owner": { "name": "sparkle-build" },
+  "plugins": [
+    {
+      "name": "xrechnung",
+      "source": "./plugins/xrechnung",
+      "description": "Convert invoices to XRechnung 3.0 and validate them with the XRechnung Validator Desktop extension"
+    }
+  ]
+}

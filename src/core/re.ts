@@ -1,4 +1,4 @@
-// Python-style regexes in JS: \w and \b in JS are ASCII-only, but invoice text is German ("Übertrag", "Fälligkeit").
+// Unicode-aware regexes: \w and \b in JS are ASCII-only, but invoice text is German ("Übertrag", "Fälligkeit").
 // U() rewrites \w, \W and \b to Unicode-aware forms and always sets the "u" flag.
 const W = "\\p{L}\\p{N}_";
 const B = `(?:(?<=[${W}])(?![${W}])|(?<![${W}])(?=[${W}]))`;
@@ -31,7 +31,7 @@ export function U(src: string, flags = ""): RegExp {
   return re;
 }
 
-/** All matches' first group (or whole match), like Python re.findall with at most one group. */
+/** All matches' first group (or whole match), for a pattern with at most one group. */
 export function findall(re: RegExp, s: string): string[] {
   const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
   return [...s.matchAll(g)].map((m) => (m.length > 1 ? m[1] : m[0]));
