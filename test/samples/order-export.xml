@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Bill>
+  <InvoiceNumber>INV-77</InvoiceNumber>
+  <InvoiceDate>2026-12-01</InvoiceDate>
+  <DueDate>2026-12-31</DueDate>
+  <BuyerReference>991-12345-67</BuyerReference>
+  <Supplier>
+    <Name>Acme Consulting GmbH</Name><Street>Königsallee 10</Street><PostalCode>40212</PostalCode><City>Düsseldorf</City>
+    <VatId>DE987654321</VatId><Email>billing@acme.example</Email><ContactName>Max Mustermann</ContactName><Phone>+49 211 555</Phone>
+  </Supplier>
+  <Customer>
+    <Name>Beispiel AG</Name><Street>Marktplatz 3</Street><PostalCode>80331</PostalCode><City>München</City><Email>ap@beispiel.example</Email>
+  </Customer>
+  <Payment><IBAN>DE89370400440532013000</IBAN><BIC>COBADEFFXXX</BIC><Terms>Zahlbar innerhalb 30 Tagen</Terms></Payment>
+  <Items>
+    <Item><Description>Beratung</Description><Quantity>8</Quantity><Unit>h</Unit><UnitPrice>120.00</UnitPrice><VatRate>19</VatRate></Item>
+    <Item><Description>Reisekosten</Description><Quantity>1</Quantity><UnitPrice>95.50</UnitPrice><VatRate>19</VatRate></Item>
+  </Items>
+</Bill>
