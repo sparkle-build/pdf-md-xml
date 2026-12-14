@@ -3,7 +3,7 @@
 A Vite + TypeScript web app that runs **entirely in the browser**. Drop in an invoice as **PDF, PNG/JPG, CSV or any
 XML**: it is converted to an **XRechnung 3.0 e-invoice (UBL 2.1)**, validated the way the official KoSIT validator
 does it, and the invoice **PDF is regenerated** for preview, with the XML attached so the PDF can be dropped in
-again. No server, no Python: nothing leaves the device. The only outside download is the Granite-Docling model,
+again. No server: nothing leaves the device. The only outside download is the Granite-Docling model,
 and only if Docling is used.
 
 ```bash
@@ -96,7 +96,7 @@ Accuracy against hand-checked ground truth:
 
 | Document | Text layer | Docling |
 |---|---|---|
-| synthetic construction invoice (`test/samples`) | **100 %** | 21.9 % (Python Docling, earlier measurement) |
+| synthetic construction invoice (`test/samples`) | **100 %** | 21.9 % (earlier measurement) |
 | an 8-page Schlussrechnung (18 fields / 33 positions / 6 amounts) | **100 %** | not measured |
 
 So the text layer stays the default for PDFs that have text. Docling is meant for scans and photos.
@@ -127,8 +127,7 @@ rebuilt PDF and the KoSIT report.
 - Text extraction from arbitrary PDFs is heuristic: always review the fields before sending an invoice.
 
 ## Claude Desktop extension (.mcpb)
-The same core also ships as a Claude Desktop extension. It needs no Python and no install step: Claude Desktop runs
-it with its built-in Node.
+The same core also ships as a Claude Desktop extension. Claude Desktop runs it with its built-in Node.
 
 **Install:** download `xrechnung-validator-<version>.mcpb` from the
 [Releases](https://github.com/sparkle-build/pdf-md-xml/releases) page. Then either double-click it, or go to
@@ -180,6 +179,16 @@ client and pdf.js), the KoSIT data prepared by `npm run kosit` (`engine/`), the 
 unmodified XRechnung configuration, and the unmodified runtime packages SaxonJS, xmllint-wasm and pdf.js.
 The browser app in this repository is not part of the extension.
 
+## Claude Code skill (`/xrechnung`)
+This repository is also a Claude Code plugin marketplace. The `xrechnung` skill (`plugins/xrechnung/`) walks Claude
+through convert → report both verdicts → ask for missing values → rebuild, using the extension's tools. Install the
+extension first, then in Claude Code:
+```
+/plugin marketplace add sparkle-build/pdf-md-xml
+/plugin install xrechnung@xrechnung-tools
+```
+and type `/xrechnung <invoice or folder>`.
+
 ## Layout
 ```
 index.html, src/main.ts, src/form.ts, src/rules.ts   UI
@@ -205,3 +214,7 @@ kosit/framework-xsd        the validator's XSDs (Apache-2.0, itplr-kosit/validat
 kosit/config               XRechnung 3.0.2 validator configuration (Apache-2.0)
 test/                      vitest; test/samples has two official test-suite files (Apache-2.0) and synthetic samples
 ```
+
+## License
+MIT, see [LICENSE](LICENSE), for the code in this repository. Bundled third-party parts keep their own licences:
+the KoSIT validator, its XSDs and the XRechnung configuration are Apache-2.0; SaxonJS is under the Saxonica licence.
