@@ -11,7 +11,9 @@
     "typecheck": "tsc -p tsconfig.extension.json --noEmit",
     "preview": "vite preview",
     "test": "npm run kosit && vitest run",
-    "pack:extension": "npm run kosit && npm run typecheck && node scripts/pack-extension.mjs"
+    "pack:extension": "npm run kosit && npm run typecheck && node scripts/pack-extension.mjs",
+    "pack:skill": "node scripts/pack-skill.mjs",
+    "release:assets": "npm run pack:extension && npm run pack:skill"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "^2.1.2",

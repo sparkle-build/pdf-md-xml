@@ -126,12 +126,32 @@ rebuilt PDF and the KoSIT report.
 - **Buyer reference:** if no Leitweg-ID is found, the order or project number is used as BT-10, and a note says so.
 - Text extraction from arbitrary PDFs is heuristic: always review the fields before sending an invoice.
 
+## Install (share these two files)
+**Step-by-step guide for users: [docs/INSTALL.md](docs/INSTALL.md)** (requirements, install, `/xrechnung`, fixing
+missing fields, troubleshooting, uninstall).
+
+Everything is on the [Releases](https://github.com/sparkle-build/pdf-md-xml/releases) page. Each release has two files:
+
+| File | What it is | How to install |
+|---|---|---|
+| `xrechnung-validator-<version>.mcpb` | The Claude Desktop extension: converter, both validators, the result view in the chat | Double-click it, or Claude Desktop → Settings → Extensions → Advanced settings → Install extension… Java 11+ is used if installed, otherwise a JRE is downloaded once. |
+| `xrechnung-skill.zip` | The `xrechnung` skill, which tells Claude how to use the extension's tools (convert, report both verdicts, ask for missing values, rebuild) | Claude → Settings → Capabilities → Skills → Upload skill, and pick the zip (do not unzip it). Then type `/xrechnung` or ask for an XRechnung. |
+
+Install the extension first: the skill only drives its tools. In Claude Code, install the skill as a plugin instead
+(see [Claude Code skill](#claude-code-skill-xrechnung)).
+
+To share the extension and skill with someone, send them the release link. The repository is private, so they need
+read access to it. Otherwise, send them the two files directly.
+
+**Making a release** (maintainers): `npm run release:assets` builds both files into `build/`. Then run:
+```
+gh release create v<version> build/xrechnung-validator-<version>.mcpb build/xrechnung-skill.zip --title "XRechnung Validator <version>" --notes-file docs/INSTALL.md
+```
+
 ## Claude Desktop extension (.mcpb)
 The same core also ships as a Claude Desktop extension. Claude Desktop runs it with its built-in Node.
 
-**Install:** download `xrechnung-validator-<version>.mcpb` from the
-[Releases](https://github.com/sparkle-build/pdf-md-xml/releases) page. Then either double-click it, or go to
-Claude Desktop → Settings → Extensions → Advanced settings → Install extension… and pick the file.
+**Install:** see [Install](#install-share-these-two-files).
 
 **Results show up in the chat.** The extension has no separate window or local web page. Each tool's result is an
 [MCP App](https://modelcontextprotocol.io/docs/extensions/apps) view that Claude Desktop renders inline under the
@@ -200,6 +220,7 @@ extension/server.ts        MCP server of the Claude Desktop extension
 extension/view/            its in-chat result view (MCP App)
 src/node/page-images.ts    page images of scans, handed to Claude to read
 scripts/pack-extension.mjs builds the .mcpb
+scripts/pack-skill.mjs     builds xrechnung-skill.zip from plugins/xrechnung/skills/xrechnung
 src/core/                  environment-neutral core (browser and Node)
   validator.ts             KoSIT check pipeline
   model.ts, num.ts         invoice model, totals, VAT breakdown, decimals
