@@ -13,18 +13,18 @@ const stage = path.join(root, "build", "extension");
 // extension id: lowercase kebab-case; the display name has no "&" (Claude derives tool prefixes from it)
 const EXT_NAME = "xrechnung-validator";
 const outFile = path.join(root, "build", `${EXT_NAME}-${pkg.version}.mcpb`);
-const engineSrc = path.join(root, "public", "kosit");
-if (!fs.existsSync(path.join(engineSrc, "manifest.json"))) throw new Error("public/kosit is missing: run npm run kosit first");
+const engineSrc = path.join(root, "build", "engine");
+if (!fs.existsSync(path.join(engineSrc, "manifest.json"))) throw new Error("build/engine is missing: run npm run kosit first");
 
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(path.join(stage, "server"), { recursive: true });
 
-const runtime = ["saxon-js", "xmllint-wasm", "pdfjs-dist"];
+const runtime = ["saxon-js", "xmllint-wasm", "pdfjs-dist", "@huggingface/transformers"];
 await build({
   entryPoints: [path.join(root, "extension", "server.ts")],
   outfile: path.join(stage, "server", "index.cjs"),
   bundle: true, platform: "node", format: "cjs", target: "node22",
-  external: runtime, define: { __VERSION__: JSON.stringify(pkg.version) }, logLevel: "warning",
+  external: [...runtime, "onnxruntime-node"], define: { __VERSION__: JSON.stringify(pkg.version) }, logLevel: "warning",
 });
 fs.cpSync(engineSrc, path.join(stage, "engine"), { recursive: true });
 
@@ -60,6 +60,21 @@ const deps = Object.fromEntries(runtime.map((n) => [n, JSON.parse(fs.readFileSyn
 fs.writeFileSync(path.join(stage, "server", "package.json"), JSON.stringify({ name: `${EXT_NAME}-server`, private: true, dependencies: deps }, null, 1));
 execFileSync("npm", ["install", "--omit=dev", "--omit=optional", "--ignore-scripts", "--no-package-lock", "--no-audit", "--no-fund"],
   { cwd: path.join(stage, "server"), stdio: "inherit" });
+// Docling (Granite-Docling on transformers.js): onnxruntime-node for macOS arm64 and Windows x64 only; sharp (image
+// resizing in the processor) as its WebAssembly build, which runs everywhere; no onnxruntime-web (bundled in dist).
+const nm = path.join(stage, "server", "node_modules");
+const sharpVersion = JSON.parse(fs.readFileSync(path.join(nm, "sharp", "package.json"), "utf8")).version;
+execFileSync("npm", ["install", "--no-save", "--force", "--ignore-scripts", "--no-package-lock", "--no-audit", "--no-fund", `@img/sharp-wasm32@${sharpVersion}`],
+  { cwd: path.join(stage, "server"), stdio: "inherit" });
+fs.rmSync(path.join(nm, "onnxruntime-web"), { recursive: true, force: true });
+const ortBin = path.join(nm, "onnxruntime-node", "bin", "napi-v6");
+for (const os of fs.readdirSync(ortBin)) for (const arch of fs.readdirSync(path.join(ortBin, os)))
+  if (!["darwin/arm64", "win32/x64"].includes(`${os}/${arch}`)) fs.rmSync(path.join(ortBin, os, arch), { recursive: true, force: true });
+for (const d of fs.readdirSync(path.join(nm, "@img"))) if (!["sharp-wasm32", "colour"].includes(d)) fs.rmSync(path.join(nm, "@img", d), { recursive: true, force: true });
+const tfDist = path.join(nm, "@huggingface", "transformers", "dist");
+for (const f of fs.readdirSync(tfDist)) if (f !== "transformers.node.cjs") fs.rmSync(path.join(tfDist, f), { recursive: true, force: true });
+fs.rmSync(path.join(nm, "@huggingface", "transformers", "types"), { recursive: true, force: true });
+
 // pdf.js: only the legacy Node build (and CMaps for CID fonts) is used
 const pdfjs = path.join(stage, "server", "node_modules", "pdfjs-dist");
 for (const d of ["build", "web", "image_decoders", "types", "standard_fonts", "wasm", "iccs"]) fs.rmSync(path.join(pdfjs, d), { recursive: true, force: true });
@@ -76,7 +91,8 @@ const manifest = {
     "validates them twice, with the official KoSIT validator (Java, run locally; Java 11+ is used if installed, otherwise a Temurin JRE " +
     "is downloaded once) and with the app's own engine on the same KoSIT XRechnung 3.0.2 configuration, flagging any disagreement, and writes the XML, a readable PDF " +
     "with the XML attached and the KoSIT Prüfbericht. Results appear inside the chat (both verdicts, findings, editable fields, PDF preview). " +
-    "Scans and photos are read by Claude from the page images. Validation and conversion run on this computer.",
+    "Scans and photos are read with Docling: a locally installed docling command, or the built-in Granite-Docling model (macOS on Apple silicon, " +
+    "Windows x64; downloaded once from Hugging Face), otherwise Claude reads the page images. Validation and conversion run on this computer.",
   author: { name: "sparkle-build" },
   repository: { type: "git", url: "https://github.com/sparkle-build/pdf-md-xml" },
   license: "MIT; bundled: Apache-2.0 (KoSIT validator and configuration), SaxonJS under the Saxonica licence (server/node_modules/saxon-js/LICENSE.txt)",

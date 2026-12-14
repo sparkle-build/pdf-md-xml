@@ -49,7 +49,7 @@ describe("conversion", () => {
     inv.buyer.email = "rechnung@lfd.example";
     const fixed = await build(inv, await nodeValidator());
     expect(fixed.validation.accepted).toBe(true);
-    const again = await run("out.pdf", fixed.pdf);
+    const again = await run("out.pdf", new Uint8Array(fixed.pdf));
     expect(again.original?.accepted).toBe(true);
     expect(again.invoice.number).toBe("NL-2026-118");
   }, 60000);

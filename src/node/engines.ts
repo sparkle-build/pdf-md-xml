@@ -1,5 +1,5 @@
 // Node engines for the shared core (Claude Desktop extension and tests): SaxonJS's Node build, xmllint-wasm,
-// pdf.js's legacy build, KoSIT files read from a directory (the built app's kosit/ folder).
+// pdf.js's legacy build, KoSIT files read from a directory (build/engine, shipped as engine/ in the extension).
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Validator, type Engines } from "../core/validator";

@@ -1,7 +1,4 @@
 node_modules/
-public/kosit/
-public/saxon/
-dist/
 *.mcpb
 .DS_Store
 build/

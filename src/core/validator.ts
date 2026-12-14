@@ -3,7 +3,7 @@
 //   2. scenario match (scenarios.xml,   5. createReportInput (checked against createReportInput.xsd) ->
 //      itself checked against scenarios.xsd)   report XSL -> accept/reject + the official HTML Prüfbericht
 //   3. XML Schema via libxml2 (xmllint-wasm)
-// Engines and file access are injected so the same code runs in the browser and in Node (tests, .mcpb).
+// Engines and file access are injected (SaxonJS, xmllint-wasm, KoSIT files).
 import { XMLSerializer } from "@xmldom/xmldom";
 import { parseKositReport } from "./kosit";
 import { NS, XmlError, first, localName, nodes, parseXml, select, text } from "./xml";
@@ -22,11 +22,11 @@ export const counts = (r: Result) => ({
 export interface XsdFile { fileName: string; contents: string }
 export interface XsdError { message: string; loc?: { lineNumber?: number } | null }
 export interface Engines {
-  /** SaxonJS (browser or Node build): only transform() and XPath.evaluate() are used. */
+  /** SaxonJS (Node build): only transform() and XPath.evaluate() are used. */
   saxon: { transform: (o: object, mode: "sync") => { principalResult: unknown }; XPath: { evaluate: (e: string, ctx: unknown, o?: object) => unknown } };
   /** xmllint-wasm's validateXML. */
   validateXML: (o: { xml: XsdFile[]; schema: XsdFile[]; preload?: XsdFile[] }) => Promise<{ valid: boolean; errors: XsdError[] }>;
-  /** Reads a file of public/kosit by its path relative to it. */
+  /** Reads a file of the prepared KoSIT data (build/engine) by its path relative to it. */
   load: (path: string) => Promise<string>;
 }
 
@@ -139,7 +139,7 @@ export class Validator {
 
     const hash = await sha256b64(xml);
     const reportInput = `<in:createReportInput xmlns:in="${NS.in}" xmlns:s="${NS.s}" xmlns:svrl="${NS.svrl}" frameworkVersion="1.0.0">` +
-      `<in:engine><in:name>pdf-md-xml (browser port of KoSIT validator)</in:name></in:engine>` +
+      `<in:engine><in:name>pdf-md-xml (TypeScript port of KoSIT validator)</in:name></in:engine>` +
       `<in:timestamp>${new Date().toISOString().replace(/\.\d+Z$/, "Z")}</in:timestamp>` +
       `<in:documentIdentification><in:documentHash><in:hashAlgorithm>SHA-256</in:hashAlgorithm><in:hashValue>${hash}</in:hashValue></in:documentHash>` +
       `<in:documentReference>${xesc(reference)}</in:documentReference></in:documentIdentification>` +

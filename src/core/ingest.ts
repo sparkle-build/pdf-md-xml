@@ -1,4 +1,4 @@
-// Turn CSV, any XML, or free text (Markdown from Docling, plain text) into the Invoice model.
+// Turn CSV, any XML, or free text (Markdown, plain text) into the Invoice model.
 // Extraction from free text is heuristic: the UI shows the fields for review before export.
 import { Invoice, Line, Party, invoice, line, totals } from "./model";
 import { Decimal, dec, dmax, plain } from "./num";

@@ -1,4 +1,4 @@
-// Claude Desktop extension (MCP over stdio), built on the same TypeScript core as the browser app.
+// Claude Desktop extension (MCP over stdio).
 //   convert_to_xrechnung         file (PDF with text layer / embedded XML, CSV, XML) -> XRechnung XML + PDF + reports
 //   convert_folder_to_xrechnung  the same for every invoice in a folder, plus Zusammenfassung.csv
 //   validate_xrechnung           checks an XML as-is with the KoSIT XRechnung configuration
@@ -19,11 +19,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { invoice as makeInvoice, totals } from "../src/core/model";
-import { build, processFile, validName, type Outcome } from "../src/core/pipeline";
+import { ScanError, build, fromDocling, processFile, validName, type Outcome } from "../src/core/pipeline";
 import type { Result, Validator } from "../src/core/validator";
 import { compareResults, parseKositReport, type Comparison } from "../src/core/kosit";
 import { nodeDeps, nodeValidator } from "../src/node/engines";
-import { KOSIT_VERSION, KositDaemon } from "../src/node/kosit-java";
+import { KOSIT_VERSION, KositDaemon, defaultCacheDir } from "../src/node/kosit-java";
+import { DoclingPending, doclingAvailable, readWithDocling } from "../src/node/docling";
 import { scanPageImages, type PageImage } from "../src/node/page-images";
 import type { Check, FolderRow, ViewData } from "./view/data";
 
@@ -126,7 +127,7 @@ function summary(r: Result) {
 //   Pruefbericht-App.html    report of the app's validator
 //   Rechnungsdaten.json      the extracted fields (input for build_xrechnung)
 const REPORT_KOSIT = "Pruefbericht-KoSIT.html", REPORT_APP = "Pruefbericht-App.html", DATA = "Rechnungsdaten.json";
-const SUPPORTED = /\.(pdf|xml|csv|tsv|txt|md|png|jpe?g|webp)$/i;
+const SUPPORTED = /\.(pdf|xml|csv|tsv|txt|md|png|jpe?g|webp|gif)$/i;
 
 const stemOf = (file: string) => validName(path.basename(file).replace(/\.[^.]+$/, ""));
 
@@ -149,9 +150,36 @@ async function writeOutputs(o: Outcome, d: Dual, dir: string, stem: string) {
   return [xml, pdf, ...(await writeReports(d, dir)), data];
 }
 
-async function convertOne(file: string, outRoot?: string) {
+// Readers: auto = embedded XML, else the PDF text layer, else (scans, photos) Docling if available, else the page
+// images go to Claude; text = text layer only; docling = Docling for any file; claude = page images to Claude.
+type Reader = "auto" | "text" | "docling" | "claude";
+const READER = z.enum(["auto", "text", "docling", "claude"]).optional().describe(
+  "How to read the file. auto (default): embedded XML, else the PDF's text layer, else Docling for scans/photos (or you read the images if Docling is not available). " +
+  "text: PDF text layer only. docling: Docling for any file (slower; use it when the text layer reads a PDF badly). claude: you read the page images yourself.");
+class ClaudeReads extends Error {}
+
+async function readOne(file: string, reader: Reader, waitMs: number): Promise<Outcome> {
+  if (reader === "claude") throw new ClaudeReads();
+  if (reader === "docling") {
+    const r = await readWithDocling(file, { pdfjs: await (pdfjsP ??= loadPdfjs()), cacheDir: defaultCacheDir(), waitMs });
+    return fromDocling(r.markdown, r.via, await validator());
+  }
   const bytes = new Uint8Array(await fs.readFile(file));
-  const o = await processFile(path.basename(file), bytes, "auto", await validator(), await deps());
+  try {
+    return await processFile(path.basename(file), bytes, reader === "text" ? "layout" : "auto", await validator(), await deps());
+  } catch (e) {
+    if (!(e instanceof ScanError)) throw e;
+    if (!(await doclingAvailable())) throw new ClaudeReads();
+    try { return await readOne(file, "docling", waitMs); } catch (d) {
+      if (d instanceof DoclingPending) throw d;
+      console.error(`Docling failed on ${file}: ${(d as Error).message}`);
+      throw new ClaudeReads(`Docling could not read it (${(d as Error).message})`);
+    }
+  }
+}
+
+async function convertOne(file: string, outRoot?: string, reader: Reader = "auto", waitMs = 45_000) {
+  const o = await readOne(file, reader, waitMs);
   const d = await official(o.xml, o.validation);
   const orig = o.original && o.originalXml ? await official(o.originalXml, o.original) : null;
   const stem = stemOf(file);
@@ -173,10 +201,10 @@ function report(o: Outcome, d: Dual, orig: Dual | null, files: string[]) {
 }
 
 // ---------------------------------------------------------------- scans and photos
-// No OCR here (Granite-Docling needs WebGPU, i.e. a browser): the page images go back to Claude, who reads them and
+// No OCR here: the page images go back to Claude, who reads them and
 // calls build_xrechnung with the fields. Images Claude can take directly: PNG/JPEG/WebP/GIF up to ~3.5 MB.
 const IMAGE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
-const isScanError = (msg: string) => /Docling|WebGPU/.test(msg);
+const isScan = (e: unknown) => e instanceof ScanError || e instanceof ClaudeReads;
 async function scanImages(file: string): Promise<PageImage[]> {
   const ext = path.extname(file).toLowerCase(), bytes = await fs.readFile(file);
   if (IMAGE_MIME[ext]) {
@@ -185,21 +213,27 @@ async function scanImages(file: string): Promise<PageImage[]> {
   }
   return scanPageImages(await (pdfjsP ??= loadPdfjs()), new Uint8Array(bytes));
 }
-async function scanResult(file: string, outRoot?: string) {
+async function scanResult(file: string, outRoot?: string, note = "") {
   const stem = stemOf(file), dir = path.join(outRoot || path.dirname(file), stem);
   let images: PageImage[] = [], why = "";
   try { images = await scanImages(file); } catch (e) { why = (e as Error).message; }
-  const ask = `${file} is a scan/photo without a text layer, so it was not read automatically.\n` +
+  const ask = `${file} is to be read by you${note ? ` (${note})` : ""}.\n` +
     (images.length ? `The ${images.length > 1 ? `first ${images.length} pages are` : "page is"} attached as image${images.length > 1 ? "s" : ""}. ` : `The page images could not be extracted (${why}). Ask the user to attach the file to the chat. `) +
     `Read the invoice fields from ${images.length ? "the image(s)" : "it"} (number, dates, seller and buyer with addresses, VAT IDs, e-mails, IBAN, every line with quantity, unit price and VAT rate, prepaid amounts), ` +
     `then call build_xrechnung with out_dir "${dir}" and name "${stem}". Do not invent values that are not on the document: ask the user for them.`;
   const view: ViewData = { kind: "scan", title: `${path.basename(file)}: Scan`, dir, stem,
-    message: images.length ? "Dieses Dokument ist ein Scan ohne Textebene. Claude liest die Rechnungsdaten aus dem Bild und erstellt daraus die XRechnung."
-      : `Dieses Dokument ist ein Scan ohne Textebene. Bitte die Datei in den Chat ziehen, damit Claude sie lesen kann (${why}).` };
+    message: images.length ? "Claude liest die Rechnungsdaten aus dem Bild und erstellt daraus die XRechnung." + (note ? ` (${note})` : "")
+      : `Die Seitenbilder ließen sich nicht entnehmen. Bitte die Datei in den Chat ziehen, damit Claude sie lesen kann (${why}).` };
   return {
     content: [{ type: "text" as const, text: ask }, ...images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }))],
     structuredContent: view as unknown as Record<string, unknown>,
   };
+}
+
+function pendingResult(file: string, msg: string) {
+  return withView(`${msg}\nDocling keeps reading in the background. Call convert_to_xrechnung again with the same path (and reader) in about 30 seconds to get the result; ` +
+    "the first run also downloads the model once, which can take several minutes.",
+    { kind: "scan", title: `${path.basename(file)}: Docling liest …`, message: `Docling liest das Dokument noch: ${msg.replace(/^Docling is still reading [^(]*/, "")}` });
 }
 
 // ---------------------------------------------------------------- tools
@@ -219,21 +253,31 @@ registerAppTool(server, "convert_to_xrechnung", {
     "and with the app's validator (same KoSIT XRechnung 3.0.2 rules). Accepts PDFs with a text layer or embedded ZUGFeRD/Factur-X/XRechnung XML, " +
     "UBL/CII or other XML, CSV, Markdown/text. Creates a folder named after the file next to it (or in out_dir) with NAME.xml, NAME.pdf " +
     "(readable PDF with the XML attached), Pruefbericht-KoSIT.html, Pruefbericht-App.html and Rechnungsdaten.json, and shows the result in the chat. " +
-    "Scans and photos (PNG, JPG, PDFs without text) come back as images for you to read; then call build_xrechnung. For a whole folder use convert_folder_to_xrechnung.",
+    "Scans and photos (PNG, JPG, PDFs without text) are read with Docling when it is available (a locally installed docling command, else the built-in " +
+    "Granite-Docling model); Docling runs in the background, so if the result says it is still reading, call this tool again later. Without Docling, " +
+    "scans come back as images for you to read; then call build_xrechnung. For a whole folder use convert_folder_to_xrechnung.",
   inputSchema: {
     path: z.string().describe("Absolute path of the input file"),
     out_dir: z.string().optional().describe("Where to create the output folder (default: the input's folder)"),
+    reader: READER,
   },
   _meta: ui,
-}, async ({ path: p, out_dir }) => {
+}, async ({ path: p, out_dir, reader }) => {
   const file = expand(p), outRoot = out_dir ? expand(out_dir) : undefined;
   try {
     if ((await fs.stat(file)).isDirectory()) return fail(`${file} is a folder: use convert_folder_to_xrechnung.`);
-    const { o, d, orig, dir, stem, files } = await convertOne(file, outRoot);
-    return withView(report(o, d, orig, files), invoiceView(path.basename(file), o, d, orig, dir, stem, files));
+    const { o, d, orig, dir, stem, files } = await convertOne(file, outRoot, reader || "auto");
+    const doclingText = o.engine === "docling"
+      ? `\n\nDocling read this text (the fields above were extracted from it by heuristics, which often miss on scans). Compare them with ` +
+        `the text, fix wrong or missing fields with build_xrechnung (out_dir "${dir}"), and never add values that are not in it:\n` +
+        o.sourceText.slice(0, 12000) + (o.sourceText.length > 12000 ? "\n…(truncated)" : "")
+      : "";
+    return withView(report(o, d, orig, files) + doclingText, invoiceView(path.basename(file), o, d, orig, dir, stem, files));
   } catch (e) {
     const msg = (e as Error).message;
-    return isScanError(msg) ? scanResult(file, outRoot) : fail(`Could not convert ${file}: ${msg}`);
+    if (e instanceof DoclingPending) return pendingResult(file, msg);
+    return isScan(e) ? scanResult(file, outRoot, e instanceof ClaudeReads ? msg : "it is a scan without a text layer")
+      : fail(`Could not convert ${file}: ${msg}`);
   }
 });
 
@@ -241,7 +285,8 @@ registerAppTool(server, "convert_folder_to_xrechnung", {
   title: "Convert a folder of invoices to XRechnung",
   description: "Converts every invoice file (PDF, XML, CSV, …) in a folder like convert_to_xrechnung: one output folder per file next to it, " +
     "each validated by the official KoSIT validator (Java) and the app's validator. Writes Zusammenfassung.csv in the folder and shows a " +
-    "pass/fail table in the chat. Existing output folders are not converted again. Scans are listed as not read: convert them one by one with convert_to_xrechnung.",
+    "pass/fail table in the chat. Existing output folders are not converted again. Scans are read with Docling in the background when it is available: " +
+    "run the tool again later to pick them up. Without Docling they are listed as not read: convert them one by one with convert_to_xrechnung.",
   inputSchema: {
     path: z.string().describe("Absolute path of the folder"),
     recursive: z.boolean().optional().describe("Also convert files in subfolders (default false)"),
@@ -264,10 +309,11 @@ registerAppTool(server, "convert_folder_to_xrechnung", {
     if (!files.length) return fail(`No invoice files (PDF, XML, CSV, …) in ${root}.`);
     const rows: FolderRow[] = [];
     let ok = 0;
+    const deadline = Date.now() + 40_000; // how long scans may keep the call waiting for Docling in total
     for (const f of files) {
       const rel = path.relative(root, f);
       try {
-        const { o, d, dir } = await convertOne(f);
+        const { o, d, dir } = await convertOne(f, undefined, "auto", Math.max(0, deadline - Date.now()));
         const k = d.kosit;
         const errors = (k || d.app).messages.filter((m) => m.level === "error");
         if (k?.accepted) ok++;
@@ -278,7 +324,8 @@ registerAppTool(server, "convert_folder_to_xrechnung", {
       } catch (e) {
         const msg = (e as Error).message;
         rows.push({ file: rel, dir: "", kosit: "nicht gelesen", app: "nicht gelesen", agree: "-", errors: "", payable: "",
-          hint: isScanError(msg) ? "Scan/Bild: einzeln mit convert_to_xrechnung umwandeln (Claude liest das Bild)" : msg.slice(0, 200) });
+          hint: e instanceof DoclingPending ? "Scan: Docling liest im Hintergrund, später erneut ausführen"
+            : isScan(e) ? "Scan/Bild: einzeln mit convert_to_xrechnung umwandeln (Claude liest das Bild)" : msg.slice(0, 200) });
       }
     }
     const head = ["Datei", "Ausgabeordner", "KoSIT (Java)", "App", "Übereinstimmung", "Fehler", "Zahlbetrag", "Hinweis"];
@@ -359,7 +406,7 @@ registerAppTool(server, "read_invoice_pdf", {
 // extension in the + menu; Claude Code shows it as /mcp__xrechnung-validator__xrechnung).
 const XRECHNUNG_PROMPT = (file: string) =>
   `Turn ${file ? `the invoice(s) at ${file}` : "the invoice I give you (ask me for its absolute path if I haven't given one)"} into valid XRechnung 3.0.\n` +
-  "1. A folder: call convert_folder_to_xrechnung and go through the files that are not valid. An XML e-invoice that should only be checked: validate_xrechnung. Otherwise: convert_to_xrechnung. A scan or photo comes back as images: read the fields from them and call build_xrechnung.\n" +
+  "1. A folder: call convert_folder_to_xrechnung and go through the files that are not valid. An XML e-invoice that should only be checked: validate_xrechnung. Otherwise: convert_to_xrechnung. Scans and photos are read with Docling (if it says it is still reading, call again in about 30 s); if images come back instead, read the fields from them yourself and call build_xrechnung.\n" +
   "2. Report both validators' verdicts: the official KoSIT validator (Java) is authoritative; say clearly if the app's validator disagrees or if KoSIT could not run.\n" +
   "3. For every error, name the field (BT number) and what is missing. Ask me only for values that are not in the document (e.g. buyer e-mail, Leitweg-ID, IBAN); never invent them.\n" +
   "4. When I give the missing values, call build_xrechnung with the corrected fields and repeat until both validators accept, then list the output files. The result view in the chat also lets me fill fields in myself; keep the text answer short since I can see the view.";

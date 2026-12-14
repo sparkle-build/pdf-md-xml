@@ -1,9 +1,9 @@
-// pdf.js glue shared by the browser app and the Node tests: words with positions, embedded XML attachments.
+// pdf.js glue: words with positions, embedded XML attachments.
 import { Row, buildRows, splitItem, type PageWord } from "./pdflayout";
 import { kind } from "./readers";
 import { parseXml } from "./xml";
 
-/** The subset of pdf.js's PDFDocumentProxy used here (pdfjs-dist in the browser, its legacy build in Node). */
+/** The subset of pdf.js's PDFDocumentProxy used here (pdfjs-dist legacy build). */
 export interface PdfDoc {
   numPages: number;
   getPage(n: number): Promise<{

@@ -11,6 +11,13 @@ KoSIT rules. Everything runs on your computer, and your invoices are not uploade
   downloads a Java runtime (Eclipse Temurin, about 50 MB) once on first use. That needs internet access.
   - To check whether you have Java, open a terminal and run `java -version`.
   - To install Java yourself, get it from https://adoptium.net (choose "Temurin 21 LTS").
+- **For scans and photos (optional): Docling.** The extension uses whichever of these is available:
+  - A Docling you installed yourself, which works best and runs on every Mac and PC. You need Python 3.10+; then
+    run `pip install docling` in a terminal.
+  - The **built-in** Granite-Docling model. It works on Macs with Apple silicon (M1 or newer) and on Windows PCs.
+    It needs no install, but on first use it downloads the model (several hundred MB) from Hugging Face.
+
+  Without Docling, Claude reads scans from the page images itself.
 - Two files from the [Releases page](https://github.com/sparkle-build/pdf-md-xml/releases) (latest version):
   - `xrechnung-validator-<version>.mcpb` (the extension)
   - `xrechnung-skill.zip` (the skill)
@@ -59,8 +66,16 @@ hold ⌥ and choose "Copy … as Pathname". On Windows, Shift + right-click the 
 file. The same table is saved as `Zusammenfassung.csv` in the folder; it opens in Excel. Files that were already
 converted are skipped.
 
-**Scans and photos** (PNG/JPG, or PDFs without selectable text): Claude reads the invoice from the image. Check the
-values it read. Claude asks you for anything that isn't on the document.
+**Scans and photos** (PNG/JPG, or PDFs without selectable text) are read with **Docling** (see step 1). Reading
+takes from a few seconds to a few minutes per page. The very first run also downloads the model. While Docling is
+working, Claude says so and checks again a little later. Claude then compares the fields with the text Docling
+read, and corrects them.
+
+Without Docling, Claude reads the page images itself. Either way, check the values, because scans can be misread.
+Claude asks you for anything that isn't on the document.
+
+**Choosing the reader:** for a PDF whose text is read badly, you can ask "use Docling for this file". If you'd
+rather Claude read the images, ask "read the scan yourself".
 
 ## 5. Fix missing fields
 Invoices are often rejected because a value isn't on the document. Typical examples are the buyer's e-mail address
@@ -97,13 +112,16 @@ Send or upload the **.xml** file. That file is the XRechnung.
 | The first check takes a while | On first use, Java starts and may be downloaded. That takes about 10–60 s once. Later checks take a few seconds. |
 | No result view in the chat, only text | The view needs a current Claude Desktop, so update the app. The text result contains the same information. |
 | "Could not convert …" | Check the path, including spaces and umlauts. Supported files are PDF, PNG, JPG, WebP, CSV, XML, TXT and MD. |
+| A scan stays at "Docling liest noch" | The first run downloads the model, which can take several minutes. Ask Claude to try again in a minute. If it doesn't finish, ask "read the scan yourself". |
+| "Docling is not available on this computer" | On an Intel Mac or Linux, install Docling: `pip install docling`. Then restart Claude Desktop. Or let Claude read the scan. |
 | Values read wrong from a PDF | Correct them in the chat view or tell Claude. Always check the fields before you send an invoice. |
 | Two versions of the extension or skill | Remove the old ones (step 2.1 and step 3). Otherwise Claude may use outdated tools. |
 
 ## 8. Uninstall
 - **Extension:** Settings → Extensions → XRechnung Validator → Remove.
 - **Skill:** Settings → Capabilities → Skills → xrechnung → Delete.
-- **Cached files:** the Java runtime and validator are cached in the user cache folder. You can delete that folder:
+- **Cached files:** the Java runtime, the validator and the Docling model are cached in the user cache folder. You
+  can delete that folder:
   - macOS: `~/Library/Caches/pdf-md-xml`
   - Windows: `%LOCALAPPDATA%\pdf-md-xml`
 

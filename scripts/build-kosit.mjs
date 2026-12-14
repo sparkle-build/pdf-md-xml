@@ -1,6 +1,6 @@
-// Prepares the KoSIT validator configuration for the browser (run by `npm run dev/build/test`):
+// Prepares the KoSIT validator configuration for the app validator (run by `npm test` and `npm run pack:extension`):
 //   - compiles the Schematron XSLTs and the report XSL to SaxonJS SEF files (xslt3),
-//   - copies scenarios.xml and every XSD into public/kosit with a manifest of the files.
+//   - copies scenarios.xml and every XSD into build/engine with a manifest of the files.
 // Output is cached: a SEF is rebuilt only when its XSL is newer.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = path.join(root, "kosit");
-const out = path.join(root, "public", "kosit");
+const out = path.join(root, "build", "engine");
 const xslt3 = path.join(root, "node_modules", ".bin", "xslt3");
 
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true })
@@ -23,10 +23,6 @@ copy(path.join(config, "scenarios.xml"), path.join(out, "scenarios.xml"));
 
 const xsds = walk(config).filter((f) => f.endsWith(".xsd")).map((f) => rel(f, config));
 for (const f of xsds) copy(path.join(config, f), path.join(out, "config", f));
-// SaxonJS: the unmodified npm build, served as a classic script (see src/engines.ts), with its licence.
-const saxon = path.join(root, "node_modules", "saxon-js");
-copy(path.join(saxon, "SaxonJS2N.js"), path.join(root, "public", "saxon", "SaxonJS2N.js"));
-copy(path.join(saxon, "LICENSE.txt"), path.join(root, "public", "saxon", "LICENSE.txt"));
 
 const framework = walk(path.join(src, "framework-xsd")).filter((f) => f.endsWith(".xsd")).map((f) => rel(f, src));
 for (const f of framework) copy(path.join(src, f), path.join(out, f));
@@ -77,4 +73,4 @@ for (const [file, key] of xsls) {
   console.log("ok");
 }
 fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify({ xsds: xsds.map((f) => `config/${f}`), framework, sefs }, null, 1));
-console.log(`kosit: ${xsds.length} XSDs, ${framework.length} framework XSDs, ${Object.keys(sefs).length} SEFs -> public/kosit`);
+console.log(`kosit: ${xsds.length} XSDs, ${framework.length} framework XSDs, ${Object.keys(sefs).length} SEFs -> build/engine`);

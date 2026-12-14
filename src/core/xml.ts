@@ -1,4 +1,4 @@
-// XML parsing and XPath that work the same in the browser and in Node (tests, future .mcpb): xmldom + xpath.
+// XML parsing and XPath: xmldom + xpath.
 import { DOMParser } from "@xmldom/xmldom";
 import xpath from "xpath";
 

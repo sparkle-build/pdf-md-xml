@@ -1,5 +1,5 @@
-// file -> Invoice -> XRechnung UBL -> validation -> PDF. Engines (pdf.js, Docling, the validator) are injected,
-// so the same code runs in the browser and in Node tests.
+// file -> Invoice -> XRechnung UBL -> validation -> PDF. Engines (pdf.js, the validator) are injected, so the
+// extension and the tests share the same code.
 import { Invoice, totals } from "./model";
 import { dec } from "./num";
 import { Ingested, fromCsv, fromText, ingestXml } from "./ingest";
@@ -10,12 +10,15 @@ import { toUbl } from "./ubl";
 import type { Result, Validator } from "./validator";
 import { parseXml, text } from "./xml";
 
-export type Engine = "auto" | "layout" | "docling";
+export type Engine = "auto" | "layout";
+
+/** A scan or photo: no text to read here. The extension hands the page images to Claude instead. */
+export class ScanError extends Error {
+  constructor(message: string) { super(message); this.name = "ScanError"; }
+}
 
 export interface Deps {
   openPdf(bytes: Uint8Array): Promise<PdfDoc>;
-  /** Page images or an image file -> Markdown (Granite-Docling on WebGPU in the browser). */
-  docling?(input: { bytes: Uint8Array; name: string; pdf?: PdfDoc }, progress?: (msg: string) => void): Promise<string>;
   progress?(msg: string): void;
 }
 
@@ -53,25 +56,16 @@ export async function ingest(name: string, bytes: Uint8Array, engine: Engine, de
       r.notes = [`Used the e-invoice XML embedded in the PDF (${att.name}).`];
       return r;
     }
-    if (engine !== "docling") {
-      const rows = await readRows(doc);
-      if (engine === "layout" || hasTextLayer(rows)) {
-        const [inv, notes] = fromLayout(rows);
-        return { invoice: inv, notes: [...notes, "Fields were read from the PDF's text layer: review them before exporting."],
-          originalXml: null, engine: "layout", sourceText: layoutText(rows) };
-      }
+    const rows = await readRows(doc);
+    if (engine === "layout" || hasTextLayer(rows)) {
+      const [inv, notes] = fromLayout(rows);
+      return { invoice: inv, notes: [...notes, "Fields were read from the PDF's text layer: review them before exporting."],
+        originalXml: null, engine: "layout", sourceText: layoutText(rows) };
     }
-    return viaDocling(name, bytes, deps, doc, engine === "auto" ? "The PDF has no text layer (scan): " : "");
+    throw new ScanError("The PDF has no text layer (scan).");
   }
-  if ([".png", ".jpg", ".jpeg", ".webp"].includes(e)) return viaDocling(name, bytes, deps);
+  if ([".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(e)) throw new ScanError("The file is an image (scan or photo).");
   throw new Error(`Unsupported file type ${e || "(none)"}: use PDF, PNG/JPG, CSV or XML.`);
-}
-
-async function viaDocling(name: string, bytes: Uint8Array, deps: Deps, pdf?: PdfDoc, why = ""): Promise<Ingested> {
-  if (!deps.docling) throw new Error(why + "reading it needs Docling (WebGPU), which is not available in this browser.");
-  const md = await deps.docling({ bytes, name, pdf }, deps.progress);
-  const [inv, notes] = fromText(md);
-  return { invoice: inv, notes: [`${why}Extracted the text with Granite-Docling (WebGPU).`, ...notes], originalXml: null, engine: "docling", sourceText: md };
 }
 
 /** Safe gap-filling only (no invented business data). */
@@ -110,6 +104,13 @@ export async function build(inv: Invoice, validator: Validator, notes: string[] 
   const validation = await validator.validate(xml, `${inv.number || "invoice"}.xml`);
   const pdf = await renderPdf(inv, xml, `${validName(inv.number)}.xml`);
   return { invoice: inv, xml, validation, pdf, notes, original, originalXml: meta.originalXml ?? null, engine: meta.engine || "", sourceText: meta.sourceText || "" };
+}
+
+/** Markdown from Docling (scans, photos, or any file when the Docling reader is chosen) -> XRechnung. */
+export async function fromDocling(markdown: string, via: string, validator: Validator): Promise<Outcome> {
+  const [inv, notes] = fromText(markdown);
+  return build(inv, validator, [`Read with ${via}: review the fields, Docling can misread scans.`, ...notes], null,
+    { engine: "docling", sourceText: markdown });
 }
 
 export async function processFile(name: string, bytes: Uint8Array, engine: Engine, validator: Validator, deps: Deps): Promise<Outcome> {
