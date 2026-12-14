@@ -4,7 +4,9 @@ This repository holds two things:
 - **The Claude Desktop extension** (`xrechnung-validator-<version>.mcpb`). It converts invoices (PDF, scans and
   photos, CSV, XML, Markdown) to **XRechnung 3.0 (UBL 2.1)**, validates them with two validators, and shows the
   results inside the chat.
-- **The `xrechnung` skill** (`plugins/xrechnung/`). It tells Claude how to use the extension's tools.
+- **The `xrechnung` skill** (`skills/xrechnung/`). It tells Claude how to use the extension's tools.
+- **A Claude plugin marketplace** (`.claude-plugin/`, `agents/claude/`) that bundles the skill and the extension's
+  MCP server for Claude Code and Cowork. `agents/` is where other agent formats will go.
 
 There is no web app and no server outside the extension. For installation and use, see the
 [user guide (README)](../README.md).
@@ -15,7 +17,9 @@ npm test                 # vitest: KoSIT pipeline, conversions, PDF round trip, 
 npm run typecheck        # tsc over src/, extension/, test/
 npm run pack:extension   # -> build/xrechnung-validator-<version>.mcpb
 npm run pack:skill       # -> build/xrechnung-skill.zip
-npm run release:assets   # both
+npm run pack:plugin      # -> build/plugins/claude/ (needs the .mcpb from pack:extension)
+npm run publish:plugin   # pack:extension + push build/plugins/claude to the claude-plugin branch
+npm run release:assets   # extension, skill and plugin
 XRECHNUNG_TESTSUITE=…/xrechnung-testsuite/src/test/business-cases/standard npx vitest run test/testsuite.test.ts
 ```
 `npm run kosit` compiles the KoSIT stylesheets to SaxonJS SEF files in `build/engine`. It runs automatically
@@ -26,8 +30,8 @@ before the tests and before packing. The first run takes about 45 s; later runs 
 npm run release:assets
 gh release create v<version> build/xrechnung-validator-<version>.mcpb build/xrechnung-skill.zip --title "XRechnung Validator <version>" --notes-file README.md
 ```
-Before a release, bump `version` in `package.json`. If the skill changed, also bump the version in
-`plugins/xrechnung/.claude-plugin/plugin.json`.
+Before a release, bump `version` in `package.json`; the plugin takes the same version. After the release, run
+`npm run publish:plugin` so Claude Code users get the new version too.
 
 ## Two validators on every check
 Every validation runs twice, and the results are shown side by side:
@@ -198,20 +202,44 @@ Linux are replaced with `_`.
   - sharp (WebAssembly build).
 
 ## The skill
-`plugins/xrechnung/skills/xrechnung/SKILL.md` is the only source of the skill. It ships in two forms:
+`skills/xrechnung/SKILL.md` is the only source of the skill. It ships in two forms:
 - **`xrechnung-skill.zip`** (`npm run pack:skill`), uploaded in Claude → Settings → Capabilities → Skills.
-- **A Claude Code plugin.** This repository is a plugin marketplace (`.claude-plugin/marketplace.json`):
-  ```
-  /plugin marketplace add sparkle-build/pdf-md-xml
-  /plugin install xrechnung@xrechnung-tools
-  ```
+- **Inside the Claude plugin** (next section).
+
+## The Claude plugin and marketplace
+The repository is a Claude Code plugin marketplace (modelled on
+[ponytail](https://github.com/dietrichgebert/ponytail)): `.claude-plugin/marketplace.json` names the marketplace
+`xrechnung-tools` with one plugin, `xrechnung`.
+
+The plugin needs the built `.mcpb` (about 75 MB, with node_modules), which is not committed to `main`. So the
+marketplace entry points at the **`claude-plugin` branch**, which holds only the built plugin:
+```
+.claude-plugin/plugin.json   from agents/claude/plugin.json, version from package.json
+.claude-plugin/icon.png      from agents/claude/assets/icon.png
+skills/xrechnung/            from skills/
+xrechnung-validator.mcpb     the extension; plugin.json "mcpServers" points at it
+README.md, LICENSE
+```
+`npm run pack:plugin` builds it in `build/plugins/claude/`; `npm run publish:plugin` also force-pushes it to the
+`claude-plugin` branch. Claude Code (v2.1.324+) extracts the `.mcpb` to `~/.claude/plugins/mcpb/` and starts its
+server as `plugin:xrechnung:xrechnung-validator`. Check with `claude plugin validate build/plugins/claude` and
+`claude plugin validate .`.
+
+Users install it with:
+```
+/plugin marketplace add sparkle-build/pdf-md-xml
+/plugin install xrechnung@xrechnung-tools
+```
+The skill is then `/xrechnung:xrechnung`. To add another agent (Codex, Cursor, Gemini …), add `agents/<agent>/` with
+its manifest and a target in `scripts/pack-plugin.mjs`; see `agents/README.md`.
 
 ## Layout
 ```
 extension/server.ts          MCP server (tools, prompt, view resource, readers)
 extension/view/              in-chat result view (MCP App): view.html, view.ts, data.ts
-plugins/xrechnung/           the xrechnung skill (Claude Code plugin; source of xrechnung-skill.zip)
-.claude-plugin/              plugin marketplace manifest
+skills/xrechnung/            the xrechnung skill (source of xrechnung-skill.zip and of the plugin's skill)
+agents/claude/               Claude plugin manifest and icon; agents/README.md for other agents
+.claude-plugin/              plugin marketplace manifest (plugin source: claude-plugin branch)
 src/core/                    converter and validator core
   validator.ts, kosit.ts     KoSIT check pipeline; KoSIT report parsing and comparison
   model.ts, num.ts           invoice model, totals, VAT breakdown, decimals
@@ -229,6 +257,7 @@ src/node/                    Node parts:
 scripts/build-kosit.mjs      compiles the KoSIT XSLTs to SEF and copies the XSDs to build/engine
 scripts/pack-extension.mjs   builds the .mcpb
 scripts/pack-skill.mjs       builds xrechnung-skill.zip
+scripts/pack-plugin.mjs      builds (and with --publish pushes) the Claude plugin
 kosit/framework-xsd          the validator's XSDs (Apache-2.0, itplr-kosit/validator)
 kosit/config                 XRechnung 3.0.2 validator configuration (Apache-2.0)
 test/                        vitest; test/samples has two official test-suite files (Apache-2.0) and synthetic samples

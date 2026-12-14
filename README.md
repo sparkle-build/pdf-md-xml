@@ -40,8 +40,16 @@ The skill teaches Claude the steps: convert, report both verdicts, ask only for 
 
 If you had an older `xrechnung` skill, delete it first, or replace it with the new upload.
 
-*Claude Code users:* install the skill as a plugin instead with
-`/plugin marketplace add sparkle-build/pdf-md-xml` and then `/plugin install xrechnung@xrechnung-tools`.
+### Claude Code and Cowork: install as a plugin instead
+In Claude Code (v2.1.324 or newer) or Cowork, one plugin brings both the skill and the validator tools, so you skip
+sections 2 and 3:
+```
+/plugin marketplace add sparkle-build/pdf-md-xml
+/plugin install xrechnung@xrechnung-tools
+```
+Then start it with `/xrechnung:xrechnung <file or folder>`, or just ask in plain words. To get new versions, run
+`/plugin marketplace update xrechnung-tools`. The repository is private, so your git must be signed in to GitHub with
+access to it (for example via `gh auth login`). Java and Docling work the same way as described in section 1.
 
 ## 4. Use it
 In a new chat in Claude Desktop, type `/xrechnung` followed by the file or folder. Or just ask in plain words:
