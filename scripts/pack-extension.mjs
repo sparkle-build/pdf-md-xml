@@ -1,6 +1,6 @@
-// Packs the Claude Desktop extension (.mcpb): MCP server bundled with esbuild, the built browser app (dist/) as
-// its UI and KoSIT data, and the three runtime packages that are shipped unmodified (SaxonJS, xmllint-wasm, pdf.js).
-// Run `npm run build` first; `npm run pack:extension` does both.
+// Packs the Claude Desktop extension (.mcpb): MCP server bundled with esbuild, its in-chat result view (MCP App,
+// one self-contained HTML file), the KoSIT data prepared by `npm run kosit` and the three runtime packages that are
+// shipped unmodified (SaxonJS, xmllint-wasm, pdf.js). `npm run pack:extension` runs `npm run kosit` first.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,7 +13,8 @@ const stage = path.join(root, "build", "extension");
 // extension id: lowercase kebab-case; the display name has no "&" (Claude derives tool prefixes from it)
 const EXT_NAME = "xrechnung-validator";
 const outFile = path.join(root, "build", `${EXT_NAME}-${pkg.version}.mcpb`);
-if (!fs.existsSync(path.join(root, "dist", "kosit", "manifest.json"))) throw new Error("dist/ is missing: run npm run build first");
+const engineSrc = path.join(root, "public", "kosit");
+if (!fs.existsSync(path.join(engineSrc, "manifest.json"))) throw new Error("public/kosit is missing: run npm run kosit first");
 
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(path.join(stage, "server"), { recursive: true });
@@ -25,7 +26,19 @@ await build({
   bundle: true, platform: "node", format: "cjs", target: "node22",
   external: runtime, define: { __VERSION__: JSON.stringify(pkg.version) }, logLevel: "warning",
 });
-fs.cpSync(path.join(root, "dist"), path.join(stage, "app"), { recursive: true });
+fs.cpSync(engineSrc, path.join(stage, "engine"), { recursive: true });
+
+// the in-chat view: view.ts (with the MCP Apps client and pdf.js) bundled and inlined into view.html, because the
+// host's sandboxed frame loads no scripts from elsewhere
+const view = await build({
+  entryPoints: [path.join(root, "extension", "view", "view.ts")],
+  bundle: true, write: false, platform: "browser", format: "iife", target: "chrome120", minify: true,
+  define: { __VERSION__: JSON.stringify(pkg.version) }, logLevel: "warning", legalComments: "none",
+});
+const viewJs = view.outputFiles[0].text.replace(/<\/(script)/gi, "<\\/$1");
+const viewHtml = fs.readFileSync(path.join(root, "extension", "view", "view.html"), "utf8");
+if (!viewHtml.includes("/*VIEW_SCRIPT*/")) throw new Error("view.html: script placeholder missing");
+fs.writeFileSync(path.join(stage, "server", "view.html"), viewHtml.replace("/*VIEW_SCRIPT*/", () => viewJs));
 
 // the official KoSIT validator (Apache-2.0) and the unmodified XRechnung configuration it runs
 const KOSIT = "1.6.3", JAR = `validator-${KOSIT}-standalone.jar`;
@@ -62,8 +75,8 @@ const manifest = {
   long_description: "Converts PDF invoices (text layer or embedded ZUGFeRD/Factur-X XML), CSV and any XML into XRechnung 3.0 UBL, " +
     "validates them twice, with the official KoSIT validator (Java, run locally; Java 11+ is used if installed, otherwise a Temurin JRE " +
     "is downloaded once) and with the app's own engine on the same KoSIT XRechnung 3.0.2 configuration, flagging any disagreement, and writes the XML, a readable PDF " +
-    "with the XML attached and the KoSIT Prüfbericht. Includes the browser UI (open_validator_ui), where scans and photos are read with " +
-    "Granite-Docling on WebGPU. Everything runs on this computer.",
+    "with the XML attached and the KoSIT Prüfbericht. Results appear inside the chat (both verdicts, findings, editable fields, PDF preview). " +
+    "Scans and photos are read by Claude from the page images. Validation and conversion run on this computer.",
   author: { name: "sparkle-build" },
   repository: { type: "git", url: "https://github.com/sparkle-build/pdf-md-xml" },
   license: "Apache-2.0 (KoSIT validator and configuration); SaxonJS under the Saxonica licence (server/node_modules/saxon-js/LICENSE.txt)",
@@ -74,11 +87,11 @@ const manifest = {
     mcp_config: { command: "node", args: ["${__dirname}/server/index.cjs"], env: {} },
   },
   tools: [
-    { name: "open_validator_ui", description: "Start the local validator web app and open it in the browser" },
     { name: "convert_to_xrechnung", description: "Convert one PDF/CSV/XML invoice to XRechnung and validate it; outputs go to a folder named after the file" },
     { name: "convert_folder_to_xrechnung", description: "Convert every invoice in a folder (one output folder each) and write a pass/fail summary" },
     { name: "validate_xrechnung", description: "Validate a UBL/CII invoice XML with the official KoSIT validator and the app's engine" },
     { name: "build_xrechnung", description: "Build and validate an XRechnung from (corrected) invoice fields" },
+    { name: "read_invoice_pdf", description: "PDF preview for the result view (used by the view, not by Claude)" },
   ],
   prompts: [{
     name: "xrechnung",

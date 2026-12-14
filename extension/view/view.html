@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XRechnung Validator</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: var(--color-background-primary, #fff);
+  --bg2: var(--color-background-secondary, #f6f6f4);
+  --fg: var(--color-text-primary, #1d1d1b);
+  --fg2: var(--color-text-secondary, #6b6b66);
+  --line: var(--color-border-secondary, #e3e3de);
+  --ok: var(--color-text-success, #1f7a3a);
+  --okbg: var(--color-background-success, #e8f5ec);
+  --bad: var(--color-text-danger, #b42318);
+  --badbg: var(--color-background-danger, #fdecea);
+  --warn: var(--color-text-warning, #946200);
+  --warnbg: var(--color-background-warning, #fff6e0);
+  --radius: var(--border-radius-md, 8px);
+}
+[data-theme="dark"] {
+  --bg: var(--color-background-primary, #1f1f1e); --bg2: var(--color-background-secondary, #2a2a28);
+  --fg: var(--color-text-primary, #ececea); --fg2: var(--color-text-secondary, #a5a5a0); --line: var(--color-border-secondary, #3a3a37);
+  --ok: var(--color-text-success, #6fcf8a); --okbg: var(--color-background-success, #1d3324);
+  --bad: var(--color-text-danger, #f08a80); --badbg: var(--color-background-danger, #3a1f1c);
+  --warn: var(--color-text-warning, #e8b84a); --warnbg: var(--color-background-warning, #3a2f14);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body { font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--fg); padding: 4px 2px 8px; }
+h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
+h3 { font-size: 13px; margin: 14px 0 6px; font-weight: 600; color: var(--fg2); text-transform: uppercase; letter-spacing: .04em; }
+.muted { color: var(--fg2); }
+.mono { font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: 12px; }
+.verdicts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.verdict { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; background: var(--bg); }
+.verdict .who { font-size: 12px; color: var(--fg2); }
+.verdict .what { font-size: 16px; font-weight: 600; margin-top: 2px; }
+.verdict.ok { background: var(--okbg); border-color: transparent; } .verdict.ok .what { color: var(--ok); }
+.verdict.bad { background: var(--badbg); border-color: transparent; } .verdict.bad .what { color: var(--bad); }
+.verdict.na .what { color: var(--fg2); }
+.agree { margin: 8px 0 0; font-size: 13px; }
+.agree.no { color: var(--bad); font-weight: 600; }
+ul.findings { list-style: none; padding: 0; margin: 6px 0 0; }
+ul.findings li { padding: 6px 8px; border-left: 3px solid var(--line); margin: 4px 0; background: var(--bg2); border-radius: 0 6px 6px 0; }
+ul.findings li.error { border-left-color: var(--bad); }
+ul.findings li.warning { border-left-color: var(--warn); }
+.code { font-weight: 600; margin-right: 6px; }
+details { border: 1px solid var(--line); border-radius: var(--radius); margin: 10px 0; background: var(--bg); }
+details > summary { cursor: pointer; padding: 9px 12px; font-weight: 600; list-style-position: inside; }
+details > .body { padding: 0 12px 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 12px; }
+label { display: block; font-size: 12px; color: var(--fg2); }
+label .bt { opacity: .7; margin-left: 4px; }
+input { width: 100%; margin-top: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+input:focus { outline: 2px solid var(--color-ring-primary, #6a8cff); outline-offset: -1px; }
+.hot input { border-color: var(--bad); background: var(--badbg); }
+.hot label { color: var(--bad); }
+button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg2); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+button:disabled { opacity: .55; cursor: default; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--fg2); font-size: 12px; }
+td.ok { color: var(--ok); font-weight: 600; } td.bad { color: var(--bad); font-weight: 600; }
+.totals { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+.totals b { font-weight: 600; }
+.files li { word-break: break-all; }
+#pdf canvas { display: block; width: 100%; height: auto; margin: 8px 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.note { padding: 10px 12px; border-radius: var(--radius); background: var(--warnbg); color: var(--fg); margin: 8px 0; }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--fg2); border-right-color: transparent; border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+@keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="root"><p class="muted"><span class="spin"></span>XRechnung wird geprüft …</p></div>
+<script>/*VIEW_SCRIPT*/</script>
+</body>
+</html>

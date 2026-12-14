@@ -31,7 +31,7 @@ Any difference in verdict, scenario or findings (rule id and level) is flagged.
   - The app had derived finding levels itself, instead of taking them from the report.
 
 **Where the KoSIT validator runs.** Java cannot run in a browser, so a local server runs it as a daemon on 127.0.0.1:
-the Claude extension (`open_validator_ui`, and every tool), or `npm run dev` / `npm run preview` (`/api/kosit`).
+the Claude extension (every tool), or `npm run dev` / `npm run preview` (`/api/kosit`).
 On a static host the UI says the official check could not run.
 
 **What users need:** Java 11 or newer.
@@ -134,14 +134,30 @@ it with its built-in Node.
 [Releases](https://github.com/sparkle-build/pdf-md-xml/releases) page. Then either double-click it, or go to
 Claude Desktop → Settings → Extensions → Advanced settings → Install extension… and pick the file.
 
+**Results show up in the chat.** The extension has no separate window or local web page. Each tool's result is an
+[MCP App](https://modelcontextprotocol.io/docs/extensions/apps) view that Claude Desktop renders inline under the
+tool call (`ui://xrechnung-validator/ergebnis.html`, source in `extension/view/`):
+- both verdicts (official KoSIT validator and app validator), whether they agree, and the findings;
+- the invoice fields, with the fields named in the errors marked red. Edit them and press *Neu erstellen und prüfen*:
+  the view calls `build_xrechnung`, shows the new result and tells Claude what changed;
+- a preview of the generated PDF (pdf.js, inside the view);
+- for a folder, the pass/fail table.
+
+Hosts without MCP Apps (e.g. Claude Code) get the same result as text.
+
+**Scans and photos.** There is no OCR in the extension (Granite-Docling needs WebGPU, i.e. a browser). For a PNG/JPG
+or a PDF without a text layer, `convert_to_xrechnung` returns the page images (first 4 pages, scaled to at most
+2000 px) and Claude reads the fields from them, then calls `build_xrechnung`. Claude is told not to invent values
+that are not on the document.
+
 | Tool | What it does |
 |---|---|
-| `open_validator_ui` | Serves the browser app from the extension on `127.0.0.1:8765` (next free port if taken) and opens it. Use it for scans and photos, which need Granite-Docling on WebGPU, or to edit fields by hand. |
-| `convert_to_xrechnung(path, out_dir?)` | Converts one PDF (text layer or embedded XML), CSV, XML or Markdown file. The outputs go into a folder named after the file, next to it (see below). Returns both verdicts, the findings and the extracted fields. |
-| `convert_folder_to_xrechnung(path, recursive?)` | Converts every invoice in a folder (one output folder each). It writes `Zusammenfassung.csv` (`;`-separated, opens in Excel) and returns a pass/fail table. Output folders are skipped, and scans or photos are listed as "not read" (open them in the UI). |
+| `convert_to_xrechnung(path, out_dir?)` | Converts one PDF (text layer or embedded XML), CSV, XML or Markdown file. The outputs go into a folder named after the file, next to it (see below). Returns both verdicts, the findings and the extracted fields. Scans and photos come back as images for Claude to read. |
+| `convert_folder_to_xrechnung(path, recursive?)` | Converts every invoice in a folder (one output folder each). It writes `Zusammenfassung.csv` (`;`-separated, opens in Excel) and returns a pass/fail table. Output folders are skipped, and scans or photos are listed as "not read" (convert them one by one so Claude can read them). |
 | `validate_xrechnung(path)` | Checks a UBL/CII XML as-is with both validators. Writes both reports into the file's output folder. |
 | prompt `xrechnung(file)` | Runs the whole flow: convert, report both validators, ask only for missing values, rebuild until both accept. In Claude Desktop it is in the **+** menu under the extension (Desktop does not list MCP prompts as slash commands). In Claude Code it is `/mcp__xrechnung-validator__xrechnung`. |
-| `build_xrechnung(invoice, out_dir)` | Rebuilds from corrected fields, e.g. after Claude adds a missing buyer e-mail or Leitweg-ID. Pass the invoice's output folder to update it in place. |
+| `build_xrechnung(invoice, out_dir)` | Rebuilds from corrected fields, e.g. after Claude adds a missing buyer e-mail or Leitweg-ID, or from the fields Claude read from a scan. Pass the invoice's output folder to update it in place. |
+| `read_invoice_pdf(path)` | Only for the view's PDF preview (hidden from Claude). Returns only PDFs inside an output folder of this extension. |
 
 Output layout for `Rechnungen/Schlussrechnung 17.pdf`:
 ```
@@ -159,8 +175,10 @@ Names are kept as they are, including umlauts and spaces. Characters that are no
 Linux are replaced with `_`.
 
 To build it yourself, run `npm run pack:extension`, which writes `build/xrechnung-validator-<version>.mcpb`.
-The extension bundles the MCP server (esbuild), the built app (`dist/`, which also holds the KoSIT data) and the
-unmodified runtime packages SaxonJS, xmllint-wasm and pdf.js.
+The extension bundles the MCP server (esbuild), the result view (one self-contained HTML file with the MCP Apps
+client and pdf.js), the KoSIT data prepared by `npm run kosit` (`engine/`), the official KoSIT jar with the
+unmodified XRechnung configuration, and the unmodified runtime packages SaxonJS, xmllint-wasm and pdf.js.
+The browser app in this repository is not part of the extension.
 
 ## Layout
 ```
@@ -170,6 +188,8 @@ src/engines.ts             SaxonJS + xmllint-wasm + /kosit files for the validat
 src/docling.ts             Granite-Docling on WebGPU
 src/node/engines.ts        Node engines (extension, tests)
 extension/server.ts        MCP server of the Claude Desktop extension
+extension/view/            its in-chat result view (MCP App)
+src/node/page-images.ts    page images of scans, handed to Claude to read
 scripts/pack-extension.mjs builds the .mcpb
 src/core/                  environment-neutral core (browser and Node)
   validator.ts             KoSIT check pipeline

@@ -1,16 +1,19 @@
 // Claude Desktop extension (MCP over stdio), built on the same TypeScript core as the browser app.
-//   open_validator_ui     serves the browser app from this extension on 127.0.0.1 and opens it
-//   convert_to_xrechnung  file (PDF with text layer / embedded XML, CSV, XML) -> XRechnung XML + PDF + KoSIT report
-//   validate_xrechnung    checks an XML as-is with the KoSIT XRechnung configuration
-//   build_xrechnung       invoice JSON (e.g. corrected fields) -> XRechnung XML + PDF + report
-// Scans and photos need Granite-Docling on WebGPU, which only runs in the browser UI.
+//   convert_to_xrechnung         file (PDF with text layer / embedded XML, CSV, XML) -> XRechnung XML + PDF + reports
+//   convert_folder_to_xrechnung  the same for every invoice in a folder, plus Zusammenfassung.csv
+//   validate_xrechnung           checks an XML as-is with the KoSIT XRechnung configuration
+//   build_xrechnung              invoice JSON (e.g. corrected fields) -> XRechnung XML + PDF + reports
+// Results are shown inside the chat as an MCP App (ui://xrechnung-validator/ergebnis.html, extension/view/): both
+// verdicts, the findings, editable fields (which call build_xrechnung) and a PDF preview. Hosts without MCP Apps
+// get the same result as text. Scans and photos are not OCRed here: the tool returns the page images and Claude
+// reads them, then calls build_xrechnung with the fields.
 // Every validation runs twice: the official KoSIT validator (Java, run as a local daemon) and the app's own engine
 // (SaxonJS + libxml2 on the same KoSIT configuration). Both verdicts are reported and any disagreement is flagged.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { spawn } from "node:child_process";
+import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -21,13 +24,14 @@ import type { Result, Validator } from "../src/core/validator";
 import { compareResults, parseKositReport, type Comparison } from "../src/core/kosit";
 import { nodeDeps, nodeValidator } from "../src/node/engines";
 import { KOSIT_VERSION, KositDaemon } from "../src/node/kosit-java";
-import { kositHandler } from "../src/node/kosit-api";
+import { scanPageImages, type PageImage } from "../src/node/page-images";
+import type { Check, FolderRow, ViewData } from "./view/data";
 
 declare const __VERSION__: string;
 // stdout is the MCP channel: keep library logging (pdf.js warnings etc.) on stderr
 console.log = console.info = console.warn = console.error;
 const EXT = path.resolve(__dirname, "..");
-const APP = path.join(EXT, "app");
+const ENGINE = path.join(EXT, "engine"); // KoSIT configuration prepared for the app's validator (npm run kosit)
 const kosit = new KositDaemon({
   configDir: path.join(EXT, "kosit-config"),
   jar: path.join(EXT, "kosit", `validator-${KOSIT_VERSION}-standalone.jar`),
@@ -52,7 +56,7 @@ async function official(xml: string, app: Result): Promise<Dual> {
 
 let validatorP: Promise<Validator> | null = null;
 const validator = () => (validatorP ??= nodeValidator(
-  { saxon: require("saxon-js"), validateXML: require("xmllint-wasm").validateXML }, path.join(APP, "kosit")));
+  { saxon: require("saxon-js"), validateXML: require("xmllint-wasm").validateXML }, ENGINE));
 // pdf.js is an ES module: load it with a real dynamic import (esbuild would turn import() into require()).
 const importEsm = new Function("u", "return import(u)") as (u: string) => Promise<unknown>;
 // Claude Desktop runs extensions in an Electron utility process (process.versions.electron, process.type "utility"),
@@ -71,7 +75,27 @@ const deps = async () => nodeDeps(await (pdfjsP ??= loadPdfjs()));
 
 const expand = (p: string) => path.resolve(p.replace(/^~(?=$|[\\/])/, os.homedir()));
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-const fail = (t: string) => ({ ...text(t), isError: true });
+const fail = (t: string) => ({ ...text(t), isError: true, structuredContent: { kind: "error", title: "Fehler", message: t } satisfies ViewData });
+const withView = (t: string, view: ViewData) => ({ ...text(t), structuredContent: view as unknown as Record<string, unknown> });
+
+// ---------------------------------------------------------------- data for the in-chat view
+const verdict = (r: Result) => ({
+  accepted: r.accepted, scenario: r.scenario || "",
+  findings: r.messages.map((m) => ({ level: m.level, code: m.code, text: m.text.slice(0, 600), source: m.source })),
+});
+const check = (label: string, d: Dual): Check => ({
+  label, kosit: d.kosit && verdict(d.kosit), kositError: d.kositError, kositInfo: kosit.info || "",
+  app: verdict(d.app), agree: d.comparison ? d.comparison.agree : null, differences: d.comparison?.differences || [],
+});
+function invoiceView(title: string, o: Outcome, d: Dual, orig: Dual | null, dir: string, stem: string, files: string[]): ViewData {
+  const t = totals(o.invoice), f = (x: { toFixed(n: number): string }) => x.toFixed(2);
+  return {
+    kind: "invoice", title, dir, stem, files, pdf: files.find((x) => x.endsWith(".pdf")),
+    checks: [...(orig ? [check("Hochgeladene XML (unverändert)", orig)] : []), check(orig ? "Erzeugte XRechnung" : "XRechnung", d)],
+    notes: o.notes, invoice: o.invoice as unknown as Record<string, unknown>,
+    totals: { net: f(t.tax_exclusive), vat: f(t.tax), gross: f(t.gross), prepaid: f(t.prepaid), payable: f(t.payable), currency: o.invoice.currency },
+  };
+}
 
 function dualSummary(d: Dual) {
   const out: string[] = [];
@@ -133,7 +157,7 @@ async function convertOne(file: string, outRoot?: string) {
   const stem = stemOf(file);
   const dir = path.join(outRoot || path.dirname(file), stem);
   const files = await writeOutputs(o, d, dir, stem);
-  return { o, d, orig, dir, files };
+  return { o, d, orig, dir, stem, files };
 }
 
 function report(o: Outcome, d: Dual, orig: Dual | null, files: string[]) {
@@ -148,101 +172,97 @@ function report(o: Outcome, d: Dual, orig: Dual | null, files: string[]) {
   ].filter(Boolean).join("\n\n");
 }
 
-// ---------------------------------------------------------------- local UI server
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
-  ".json": "application/json", ".wasm": "application/wasm", ".xml": "application/xml", ".xsd": "application/xml",
-  ".sef": "application/json", ".txt": "text/plain; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
-};
-let uiUrl: Promise<string> | null = null;
-function startUi(port: number): Promise<string> {
-  return (uiUrl ??= new Promise((resolve, reject) => {
-    const srv = http.createServer(async (req, res) => {
-      if (req.url?.startsWith("/api/kosit")) { void kositApi(req, res); return; }
-      try {
-        const u = decodeURIComponent(new URL(req.url || "/", "http://x").pathname);
-        const f = path.resolve(APP, "." + (u.endsWith("/") ? u + "index.html" : u));
-        if (!f.startsWith(APP + path.sep)) { res.writeHead(403).end(); return; }
-        const data = await fs.readFile(f);
-        res.writeHead(200, { "Content-Type": MIME[path.extname(f)] || "application/octet-stream", "Cache-Control": "no-cache" }).end(data);
-      } catch { res.writeHead(404).end("not found"); }
-    });
-    srv.on("error", (e: NodeJS.ErrnoException) => {
-      if (e.code === "EADDRINUSE" && port !== 0) { uiUrl = null; startUi(0).then(resolve, reject); } else reject(e);
-    });
-    srv.listen(port, "127.0.0.1", () => resolve(`http://127.0.0.1:${(srv.address() as { port: number }).port}/`));
-  }));
+// ---------------------------------------------------------------- scans and photos
+// No OCR here (Granite-Docling needs WebGPU, i.e. a browser): the page images go back to Claude, who reads them and
+// calls build_xrechnung with the fields. Images Claude can take directly: PNG/JPEG/WebP/GIF up to ~3.5 MB.
+const IMAGE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
+const isScanError = (msg: string) => /Docling|WebGPU/.test(msg);
+async function scanImages(file: string): Promise<PageImage[]> {
+  const ext = path.extname(file).toLowerCase(), bytes = await fs.readFile(file);
+  if (IMAGE_MIME[ext]) {
+    if (bytes.length > 3.5e6) throw new Error(`the image is ${(bytes.length / 1e6).toFixed(1)} MB; attach it to the chat instead (or save it smaller)`);
+    return [{ mimeType: IMAGE_MIME[ext], data: bytes.toString("base64"), page: 1, width: 0, height: 0 }];
+  }
+  return scanPageImages(await (pdfjsP ??= loadPdfjs()), new Uint8Array(bytes));
 }
-const kositApi = kositHandler(kosit);
-
-function openBrowser(url: string) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
-  try { spawn(cmd, args as string[], { detached: true, stdio: "ignore" }).unref(); } catch { /* the URL is returned anyway */ }
+async function scanResult(file: string, outRoot?: string) {
+  const stem = stemOf(file), dir = path.join(outRoot || path.dirname(file), stem);
+  let images: PageImage[] = [], why = "";
+  try { images = await scanImages(file); } catch (e) { why = (e as Error).message; }
+  const ask = `${file} is a scan/photo without a text layer, so it was not read automatically.\n` +
+    (images.length ? `The ${images.length > 1 ? `first ${images.length} pages are` : "page is"} attached as image${images.length > 1 ? "s" : ""}. ` : `The page images could not be extracted (${why}). Ask the user to attach the file to the chat. `) +
+    `Read the invoice fields from ${images.length ? "the image(s)" : "it"} (number, dates, seller and buyer with addresses, VAT IDs, e-mails, IBAN, every line with quantity, unit price and VAT rate, prepaid amounts), ` +
+    `then call build_xrechnung with out_dir "${dir}" and name "${stem}". Do not invent values that are not on the document: ask the user for them.`;
+  const view: ViewData = { kind: "scan", title: `${path.basename(file)}: Scan`, dir, stem,
+    message: images.length ? "Dieses Dokument ist ein Scan ohne Textebene. Claude liest die Rechnungsdaten aus dem Bild und erstellt daraus die XRechnung."
+      : `Dieses Dokument ist ein Scan ohne Textebene. Bitte die Datei in den Chat ziehen, damit Claude sie lesen kann (${why}).` };
+  return {
+    content: [{ type: "text" as const, text: ask }, ...images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }))],
+    structuredContent: view as unknown as Record<string, unknown>,
+  };
 }
 
 // ---------------------------------------------------------------- tools
 const server = new McpServer({ name: "xrechnung-validator", version: typeof __VERSION__ === "string" ? __VERSION__ : "dev" });
 
-server.registerTool("open_validator_ui", {
-  title: "Open the XRechnung validator UI",
-  description: "Starts the XRechnung converter & validator web app locally (127.0.0.1, files never leave the computer) and opens it in the browser. " +
-    "Use it for scans/photos (Granite-Docling runs there on WebGPU) or when the user wants to edit fields by hand.",
-  inputSchema: { open: z.boolean().optional().describe("Open the default browser (default true)") },
-}, async ({ open }) => {
-  const url = await startUi(Number(process.env.XRECHNUNG_UI_PORT) || 8765);
-  if (open !== false) openBrowser(url);
-  return text(`The validator UI is running at ${url}`);
-});
+const VIEW_URI = "ui://xrechnung-validator/ergebnis.html";
+const ui = { ui: { resourceUri: VIEW_URI } };
+registerAppResource(server, "XRechnung Prüfergebnis", VIEW_URI, {
+  description: "Both validators' verdicts, the findings, editable invoice fields and a PDF preview",
+}, async () => ({
+  contents: [{ uri: VIEW_URI, mimeType: RESOURCE_MIME_TYPE, text: readFileSync(path.join(__dirname, "view.html"), "utf8"), _meta: { ui: { prefersBorder: true } } }],
+}));
 
-server.registerTool("convert_to_xrechnung", {
+registerAppTool(server, "convert_to_xrechnung", {
   title: "Convert an invoice to XRechnung",
   description: "Converts one invoice file to an XRechnung 3.0 UBL e-invoice and validates it twice: with the official KoSIT validator (Java) " +
     "and with the app's validator (same KoSIT XRechnung 3.0.2 rules). Accepts PDFs with a text layer or embedded ZUGFeRD/Factur-X/XRechnung XML, " +
     "UBL/CII or other XML, CSV, Markdown/text. Creates a folder named after the file next to it (or in out_dir) with NAME.xml, NAME.pdf " +
-    "(readable PDF with the XML attached), Pruefbericht-KoSIT.html, Pruefbericht-App.html and Rechnungsdaten.json. For a whole folder use convert_folder_to_xrechnung.",
+    "(readable PDF with the XML attached), Pruefbericht-KoSIT.html, Pruefbericht-App.html and Rechnungsdaten.json, and shows the result in the chat. " +
+    "Scans and photos (PNG, JPG, PDFs without text) come back as images for you to read; then call build_xrechnung. For a whole folder use convert_folder_to_xrechnung.",
   inputSchema: {
     path: z.string().describe("Absolute path of the input file"),
     out_dir: z.string().optional().describe("Where to create the output folder (default: the input's folder)"),
   },
+  _meta: ui,
 }, async ({ path: p, out_dir }) => {
-  const file = expand(p);
+  const file = expand(p), outRoot = out_dir ? expand(out_dir) : undefined;
   try {
     if ((await fs.stat(file)).isDirectory()) return fail(`${file} is a folder: use convert_folder_to_xrechnung.`);
-    const { o, d, orig, files } = await convertOne(file, out_dir ? expand(out_dir) : undefined);
-    return text(report(o, d, orig, files));
+    const { o, d, orig, dir, stem, files } = await convertOne(file, outRoot);
+    return withView(report(o, d, orig, files), invoiceView(path.basename(file), o, d, orig, dir, stem, files));
   } catch (e) {
     const msg = (e as Error).message;
-    return fail(/Docling|WebGPU/.test(msg)
-      ? `${msg}\nThis looks like a scan or image. Call open_validator_ui and drop the file there: Granite-Docling reads it in the browser on WebGPU.`
-      : `Could not convert ${file}: ${msg}`);
+    return isScanError(msg) ? scanResult(file, outRoot) : fail(`Could not convert ${file}: ${msg}`);
   }
 });
 
-server.registerTool("convert_folder_to_xrechnung", {
+registerAppTool(server, "convert_folder_to_xrechnung", {
   title: "Convert a folder of invoices to XRechnung",
   description: "Converts every invoice file (PDF, XML, CSV, …) in a folder like convert_to_xrechnung: one output folder per file next to it, " +
-    "each validated by the official KoSIT validator (Java) and the app's validator. Writes Zusammenfassung.csv in the folder and returns a " +
-    "pass/fail table. Existing output folders are not converted again.",
+    "each validated by the official KoSIT validator (Java) and the app's validator. Writes Zusammenfassung.csv in the folder and shows a " +
+    "pass/fail table in the chat. Existing output folders are not converted again. Scans are listed as not read: convert them one by one with convert_to_xrechnung.",
   inputSchema: {
     path: z.string().describe("Absolute path of the folder"),
     recursive: z.boolean().optional().describe("Also convert files in subfolders (default false)"),
   },
+  _meta: ui,
 }, async ({ path: p, recursive }) => {
   const root = expand(p);
   try {
     const files: string[] = [];
-    const walk = async (dir: string, depth: number) => {
+    const walk = async (dir: string) => {
       for (const e of (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
         const f = path.join(dir, e.name);
         if (e.isDirectory()) {
           const isOutput = await fs.stat(path.join(f, DATA)).then(() => true, () => false);
-          if (recursive && !isOutput && !e.name.startsWith(".")) await walk(f, depth + 1);
+          if (recursive && !isOutput && !e.name.startsWith(".")) await walk(f);
         } else if (SUPPORTED.test(e.name) && !e.name.startsWith(".") && e.name !== "Zusammenfassung.csv") files.push(f);
       }
     };
-    await walk(root, 0);
+    await walk(root);
     if (!files.length) return fail(`No invoice files (PDF, XML, CSV, …) in ${root}.`);
-    const rows: string[][] = [];
+    const rows: FolderRow[] = [];
     let ok = 0;
     for (const f of files) {
       const rel = path.relative(root, f);
@@ -251,45 +271,51 @@ server.registerTool("convert_folder_to_xrechnung", {
         const k = d.kosit;
         const errors = (k || d.app).messages.filter((m) => m.level === "error");
         if (k?.accepted) ok++;
-        rows.push([rel, path.relative(root, dir), k ? (k.accepted ? "gültig" : "ungültig") : "nicht geprüft",
-          d.app.accepted ? "gültig" : "ungültig", d.comparison ? (d.comparison.agree ? "ja" : "NEIN") : "-",
-          String(errors.length), totals(o.invoice).payable.toFixed(2).replace(".", ","),
-          errors.slice(0, 4).map((m) => m.code || m.source).join(", ") + (errors.length > 4 ? ", …" : "") || (k ? "" : d.kositError)]);
+        rows.push({ file: rel, dir: path.relative(root, dir), kosit: k ? (k.accepted ? "gültig" : "ungültig") : "nicht geprüft",
+          app: d.app.accepted ? "gültig" : "ungültig", agree: d.comparison ? (d.comparison.agree ? "ja" : "NEIN") : "-",
+          errors: String(errors.length), payable: totals(o.invoice).payable.toFixed(2).replace(".", ","),
+          hint: errors.slice(0, 4).map((m) => m.code || m.source).join(", ") + (errors.length > 4 ? ", …" : "") || (k ? "" : d.kositError) });
       } catch (e) {
         const msg = (e as Error).message;
-        rows.push([rel, "", "nicht gelesen", "nicht gelesen", "-", "", "", /Docling|WebGPU/.test(msg) ? "Scan/Bild: in open_validator_ui lesen (Docling)" : msg.slice(0, 200)]);
+        rows.push({ file: rel, dir: "", kosit: "nicht gelesen", app: "nicht gelesen", agree: "-", errors: "", payable: "",
+          hint: isScanError(msg) ? "Scan/Bild: einzeln mit convert_to_xrechnung umwandeln (Claude liest das Bild)" : msg.slice(0, 200) });
       }
     }
     const head = ["Datei", "Ausgabeordner", "KoSIT (Java)", "App", "Übereinstimmung", "Fehler", "Zahlbetrag", "Hinweis"];
+    const cells = (r: FolderRow) => [r.file, r.dir, r.kosit, r.app, r.agree, r.errors, r.payable, r.hint];
     const csvCell = (c: string) => (/[;"\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c);
     const csv = path.join(root, "Zusammenfassung.csv");
-    await fs.writeFile(csv, "\uFEFF" + [head, ...rows].map((r) => r.map(csvCell).join(";")).join("\r\n") + "\r\n", "utf8");
-    const md = [`| ${head.join(" | ")} |`, `|${" --- |".repeat(head.length)}`, ...rows.map((r) => `| ${r.map((c) => c.replace(/\|/g, "\\|")).join(" | ")} |`)];
-    return text(`${ok} of ${files.length} file(s) are valid XRechnung according to the official KoSIT validator.\n\n${md.join("\n")}\n\nSummary: ${csv}`);
+    await fs.writeFile(csv, "﻿" + [head, ...rows.map(cells)].map((r) => r.map(csvCell).join(";")).join("\r\n") + "\r\n", "utf8");
+    const md = [`| ${head.join(" | ")} |`, `|${" --- |".repeat(head.length)}`, ...rows.map((r) => `| ${cells(r).map((c) => c.replace(/\|/g, "\\|")).join(" | ")} |`)];
+    const title = `${ok} von ${files.length} Datei(en) gültig (KoSIT)`;
+    return withView(`${ok} of ${files.length} file(s) are valid XRechnung according to the official KoSIT validator.\n\n${md.join("\n")}\n\nSummary: ${csv}`,
+      { kind: "folder", title, rows, csv });
   } catch (e) { return fail(`Could not convert the folder ${root}: ${(e as Error).message}`); }
 });
 
-server.registerTool("validate_xrechnung", {
+registerAppTool(server, "validate_xrechnung", {
   title: "Validate an e-invoice XML",
   description: "Checks a UBL or CII invoice XML as-is with the official KoSIT validator (Java) and the app's validator (KoSIT XRechnung 3.0.2 rules). " +
-    "Writes Pruefbericht-KoSIT.html and Pruefbericht-App.html into a folder named after the file, next to it.",
+    "Writes Pruefbericht-KoSIT.html and Pruefbericht-App.html into a folder named after the file, next to it, and shows the result in the chat.",
   inputSchema: { path: z.string().describe("Absolute path of the XML file") },
+  _meta: ui,
 }, async ({ path: p }) => {
   const file = expand(p);
   try {
     const xml = await fs.readFile(file, "utf8");
     const d = await official(xml, await (await validator()).validate(xml, path.basename(file)));
     const files = await writeReports(d, path.join(path.dirname(file), stemOf(file)));
-    return text(dualSummary(d) + (files.length ? `\n\nReports:\n${files.map((f) => "- " + f).join("\n")}` : ""));
+    return withView(dualSummary(d) + (files.length ? `\n\nReports:\n${files.map((f) => "- " + f).join("\n")}` : ""),
+      { kind: "validation", title: path.basename(file), checks: [check("Prüfung", d)], files });
   } catch (e) { return fail(`Could not validate ${file}: ${(e as Error).message}`); }
 });
 
 const partySchema = z.record(z.string(), z.string()).optional();
-server.registerTool("build_xrechnung", {
+registerAppTool(server, "build_xrechnung", {
   title: "Build XRechnung from invoice fields",
   description: "Builds and validates an XRechnung from invoice fields, e.g. the JSON returned by convert_to_xrechnung with missing fields filled in " +
-    "(buyer email = BT-49, Leitweg-ID = buyer_reference, seller vat_id, iban …). Writes NAME.xml, NAME.pdf, both reports and Rechnungsdaten.json into out_dir " +
-    "(pass the invoice's output folder to update it in place).",
+    "(buyer email = BT-49, Leitweg-ID = buyer_reference, seller vat_id, iban …), or the fields you read from a scan. Writes NAME.xml, NAME.pdf, both reports " +
+    "and Rechnungsdaten.json into out_dir (pass the invoice's output folder to update it in place) and shows the result in the chat, where the user can also edit fields.",
   inputSchema: {
     invoice: z.object({
       seller: partySchema, buyer: partySchema,
@@ -299,25 +325,44 @@ server.registerTool("build_xrechnung", {
     out_dir: z.string().describe("Output folder, usually the one convert_to_xrechnung created"),
     name: z.string().optional().describe("File name stem (default: the output folder's name)"),
   },
+  _meta: ui,
 }, async ({ invoice, out_dir, name }) => {
   try {
     const inv = makeInvoice(invoice as Parameters<typeof makeInvoice>[0]);
     const o = await build(inv, await validator());
     const d = await official(o.xml, o.validation);
-    const dir = expand(out_dir);
-    const files = await writeOutputs(o, d, dir, validName(name || path.basename(dir) || inv.number));
-    return text(report(o, d, null, files));
+    const dir = expand(out_dir), stem = validName(name || path.basename(dir) || inv.number);
+    const files = await writeOutputs(o, d, dir, stem);
+    return withView(report(o, d, null, files), invoiceView(`${stem}.xml`, o, d, null, dir, stem, files));
   } catch (e) { return fail(`Could not build the XRechnung: ${(e as Error).message}`); }
+});
+
+// Only for the view's PDF preview (hidden from the model): the bytes of a PDF this extension wrote.
+registerAppTool(server, "read_invoice_pdf", {
+  title: "Read a generated invoice PDF",
+  description: "Returns a generated invoice PDF (base64) for the preview in the result view.",
+  inputSchema: { path: z.string() },
+  _meta: { ui: { resourceUri: VIEW_URI, visibility: ["app"] } },
+}, async ({ path: p }) => {
+  const file = expand(p);
+  try {
+    // only PDFs in an output folder of this extension (next to its Rechnungsdaten.json)
+    if (!file.toLowerCase().endsWith(".pdf") || !(await fs.stat(path.join(path.dirname(file), DATA)).then(() => true, () => false)))
+      return fail("Not a PDF written by this extension.");
+    const bytes = await fs.readFile(file);
+    if (bytes.length > 20e6) return fail("The PDF is too large for the preview.");
+    return { content: [{ type: "text" as const, text: `${file} (${bytes.length} bytes)` }], structuredContent: { base64: bytes.toString("base64") } };
+  } catch (e) { return fail((e as Error).message); }
 });
 
 // "xrechnung" prompt: one entry point for "convert and validate this file" (Claude Desktop lists it under the
 // extension in the + menu; Claude Code shows it as /mcp__xrechnung-validator__xrechnung).
 const XRECHNUNG_PROMPT = (file: string) =>
   `Turn ${file ? `the invoice(s) at ${file}` : "the invoice I give you (ask me for its absolute path if I haven't given one)"} into valid XRechnung 3.0.\n` +
-  "1. A folder: call convert_folder_to_xrechnung and go through the files that are not valid. An XML e-invoice that should only be checked: validate_xrechnung. Otherwise: convert_to_xrechnung.\n" +
+  "1. A folder: call convert_folder_to_xrechnung and go through the files that are not valid. An XML e-invoice that should only be checked: validate_xrechnung. Otherwise: convert_to_xrechnung. A scan or photo comes back as images: read the fields from them and call build_xrechnung.\n" +
   "2. Report both validators' verdicts: the official KoSIT validator (Java) is authoritative; say clearly if the app's validator disagrees or if KoSIT could not run.\n" +
   "3. For every error, name the field (BT number) and what is missing. Ask me only for values that are not in the document (e.g. buyer e-mail, Leitweg-ID, IBAN); never invent them.\n" +
-  "4. When I give the missing values, call build_xrechnung with the corrected fields and repeat until both validators accept, then list the output files.";
+  "4. When I give the missing values, call build_xrechnung with the corrected fields and repeat until both validators accept, then list the output files. The result view in the chat also lets me fill fields in myself; keep the text answer short since I can see the view.";
 server.registerPrompt("xrechnung", {
   title: "XRechnung: convert and validate an invoice",
   description: "Convert an invoice (PDF, CSV, XML) to XRechnung 3.0 and validate it with the official KoSIT validator and the app's validator.",
