@@ -8,7 +8,7 @@
 <body>
 <header>
   <h1>XRechnung Validator</h1>
-  <span>PDF · Bild · CSV · XML → XRechnung 3.0 (UBL) · geprüft mit der KoSIT-Konfiguration (XSD + EN16931 + XRechnung Schematron) · läuft komplett im Browser, keine Daten verlassen das Gerät</span>
+  <span>PDF · Bild · CSV · XML → XRechnung 3.0 (UBL) · doppelt geprüft: offizieller KoSIT-Validator (Java) und App-Validator · alles lokal, keine Daten verlassen das Gerät</span>
 </header>
 <main>
   <div class="col">
@@ -113,22 +113,29 @@
     <div class="card" id="result">
       <div class="empty" id="empty">Lade eine Rechnung hoch: Sie wird in XRechnung-XML umgewandelt, gegen das KoSIT-Prüfszenario validiert und als PDF neu erzeugt.</div>
       <div id="out" class="hidden">
+        <div class="vlabel">Offizieller KoSIT-Validator (Java)</div>
+        <div id="verdict-kosit" class="verdict pending"></div>
+        <div class="vlabel">App-Validator (SaxonJS + libxml2, gleiche KoSIT-Konfiguration)</div>
         <div id="verdict" class="verdict"></div>
+        <div id="agree" class="agree hidden"></div>
         <div class="row" style="margin:10px 0 4px">
           <a id="dlxml" class="link" download><button type="button">XML herunterladen</button></a>
           <a id="dlpdf" class="link" download><button type="button">PDF herunterladen</button></a>
-          <a id="dlrep" class="link" target="_blank"><button type="button">KoSIT-Prüfbericht</button></a>
+          <a id="dlrepk" class="link hidden" target="_blank"><button type="button">Prüfbericht (KoSIT)</button></a>
+          <a id="dlrep" class="link" target="_blank"><button type="button">Prüfbericht (App)</button></a>
         </div>
         <div class="tabs" style="margin-top:12px">
           <button data-tab="msgs" class="on">Prüfergebnis</button>
           <button data-tab="pdf">PDF-Vorschau</button>
           <button data-tab="xml">XML</button>
-          <button data-tab="report">Prüfbericht</button>
+          <button data-tab="reportk">Prüfbericht KoSIT</button>
+          <button data-tab="report">Prüfbericht App</button>
           <button data-tab="source">Gelesener Text</button>
         </div>
         <div data-pane="msgs"><ul id="msgs" class="msgs"></ul></div>
         <div data-pane="pdf" class="hidden"><iframe id="pdf" title="PDF-Vorschau"></iframe></div>
         <div data-pane="xml" class="hidden"><pre id="xml"></pre></div>
+        <div data-pane="reportk" class="hidden"><p id="reportk-hint" class="hint"></p><iframe id="report-kosit" title="Prüfbericht KoSIT"></iframe></div>
         <div data-pane="report" class="hidden"><iframe id="report" title="Prüfbericht"></iframe></div>
         <div data-pane="source" class="hidden"><p id="sourcehint" class="hint"></p><pre id="source"></pre></div>
       </div>

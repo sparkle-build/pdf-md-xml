@@ -43,8 +43,28 @@ if (patched.includes("element(*, xs:base64Binary)")) throw new Error("default-re
 fs.writeFileSync(path.join(reportDir, "default-report.xsl"), patched);
 copy(path.join(config, "resources", "xrechnung-report.xsl"), path.join(reportDir, "xrechnung-report.xsl"));
 
+// XRechnung's xr:checkIBAN (BR-DE-19/20) computes xs:integer(<up to 34 digits>) mod 97. SaxonJS gets that wrong
+// (18 instead of 70 for a 27-digit number: no exact big-integer mod), so valid IBANs fail. The patched copies
+// compute the same mod 97 in 7-digit steps, which stays exact. Nothing else changes; the Java KoSIT validator
+// always uses the unpatched files.
+const MOD97 = `<xsl:function name="xr:mod97" as="xs:integer"><xsl:param name="d" as="xs:string"/>` +
+  `<xsl:sequence select="fold-left(for $i in 0 to (string-length($d) - 1) idiv 7 return substring($d, $i * 7 + 1, 7), 0, ` +
+  `function($acc, $c) { xs:integer(concat(string($acc), $c)) mod 97 })"/></xsl:function>`;
 const xsls = walk(config).filter((f) => f.endsWith("-validation.xsl") && f.includes(`${path.sep}resources${path.sep}`))
-  .map((f) => [f, rel(f, config)]);
+  .map((f) => {
+    const key = rel(f, config);
+    const src0 = fs.readFileSync(f, "utf8");
+    if (!src0.includes("xr:checkIBAN")) return [f, key];
+    const fixed = src0
+      .replace(/(<xsl:function[^>]*name="xr:checkIBAN")/, MOD97 + "\n   $1")
+      .replace("xs:integer(string-join(for $cp in", "xr:mod97(string-join(for $cp in")
+      .replace(",'')) mod 97 = 1", ",'')) = 1");
+    if (!fixed.includes("xr:mod97(string-join") || fixed.includes(",'')) mod 97 = 1")) throw new Error(`IBAN patch did not apply to ${key}`);
+    const to = path.join(reportDir, key);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    if (!fs.existsSync(to) || fs.readFileSync(to, "utf8") !== fixed) fs.writeFileSync(to, fixed);
+    return [to, key];
+  });
 xsls.push([path.join(reportDir, "xrechnung-report.xsl"), "resources/xrechnung-report.xsl"]);
 const sefs = {};
 for (const [file, key] of xsls) {

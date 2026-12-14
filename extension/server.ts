@@ -4,6 +4,8 @@
 //   validate_xrechnung    checks an XML as-is with the KoSIT XRechnung configuration
 //   build_xrechnung       invoice JSON (e.g. corrected fields) -> XRechnung XML + PDF + report
 // Scans and photos need Granite-Docling on WebGPU, which only runs in the browser UI.
+// Every validation runs twice: the official KoSIT validator (Java, run as a local daemon) and the app's own engine
+// (SaxonJS + libxml2 on the same KoSIT configuration). Both verdicts are reported and any disagreement is flagged.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { spawn } from "node:child_process";
@@ -16,12 +18,37 @@ import { z } from "zod";
 import { invoice as makeInvoice, totals } from "../src/core/model";
 import { build, processFile, safeName, type Outcome } from "../src/core/pipeline";
 import type { Result, Validator } from "../src/core/validator";
+import { compareResults, parseKositReport, type Comparison } from "../src/core/kosit";
 import { nodeDeps, nodeValidator } from "../src/node/engines";
+import { KOSIT_VERSION, KositDaemon } from "../src/node/kosit-java";
+import { kositHandler } from "../src/node/kosit-api";
 
 declare const __VERSION__: string;
 // stdout is the MCP channel: keep library logging (pdf.js warnings etc.) on stderr
 console.log = console.info = console.warn = console.error;
-const APP = path.resolve(__dirname, "..", "app");
+const EXT = path.resolve(__dirname, "..");
+const APP = path.join(EXT, "app");
+const kosit = new KositDaemon({
+  configDir: path.join(EXT, "kosit-config"),
+  jar: path.join(EXT, "kosit", `validator-${KOSIT_VERSION}-standalone.jar`),
+  log: (m) => console.error(m),
+});
+kosit.start().catch((e) => console.error("KoSIT validator not started:", e.message)); // warm up (Java start ~10 s)
+const shutdown = () => { kosit.stop(); process.exit(0); };
+process.stdin.on("end", shutdown);
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
+process.on("exit", () => kosit.stop());
+
+interface Dual { app: Result; kosit: Result | null; kositError: string; comparison: Comparison | null }
+async function official(xml: string, app: Result): Promise<Dual> {
+  try {
+    const r = parseKositReport((await kosit.validate(xml)).reportXml);
+    return { app, kosit: r, kositError: "", comparison: compareResults(app, r) };
+  } catch (e) {
+    return { app, kosit: null, kositError: (e as Error).message, comparison: null };
+  }
+}
 
 let validatorP: Promise<Validator> | null = null;
 const validator = () => (validatorP ??= nodeValidator(
@@ -46,6 +73,17 @@ const expand = (p: string) => path.resolve(p.replace(/^~(?=$|[\\/])/, os.homedir
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const fail = (t: string) => ({ ...text(t), isError: true });
 
+function dualSummary(d: Dual) {
+  const out: string[] = [];
+  if (d.kosit) out.push(`KoSIT validator (official, ${kosit.info || "Java"}):\n${summary(d.kosit)}`);
+  else out.push(`KoSIT validator (official, Java): NOT RUN: ${d.kositError}\n` +
+    "Install Java 11+ (or allow the one-time Temurin JRE download) to get the official result. The app result below is not confirmed.");
+  out.push(`App validator (SaxonJS + libxml2, same KoSIT configuration):\n${summary(d.app)}`);
+  if (d.comparison) out.push(d.comparison.agree ? "Both validators agree."
+    : `DISAGREEMENT between the validators (the KoSIT result is authoritative):\n${d.comparison.differences.map((x) => "- " + x).join("\n")}`);
+  return out.join("\n\n");
+}
+
 function summary(r: Result) {
   const errs = r.messages.filter((m) => m.level === "error"), warns = r.messages.filter((m) => m.level === "warning");
   const line = (m: Result["messages"][number]) => `- [${m.level}] ${m.code || m.source}: ${m.text.replace(/\s+/g, " ").slice(0, 300)}`;
@@ -56,25 +94,27 @@ function summary(r: Result) {
   ].filter(Boolean).join("\n");
 }
 
-async function writeOutputs(o: Outcome, dir: string, stem: string) {
-  await fs.mkdir(dir, { recursive: true });
-  const files = {
-    xml: path.join(dir, `${stem}.xrechnung.xml`),
-    pdf: path.join(dir, `${stem}.xrechnung.pdf`),
-    report: path.join(dir, `${stem}.pruefbericht.html`),
-  };
-  await fs.writeFile(files.xml, o.xml, "utf8");
-  await fs.writeFile(files.pdf, o.pdf);
-  await fs.writeFile(files.report, o.validation.reportHtml, "utf8");
-  return files;
+async function writeReports(d: Dual, base: string): Promise<string[]> {
+  const out: string[] = [];
+  if (d.kosit?.reportHtml) { await fs.writeFile(base + ".pruefbericht.html", d.kosit.reportHtml, "utf8"); out.push(base + ".pruefbericht.html"); }
+  if (d.app.reportHtml) { await fs.writeFile(base + ".pruefbericht-app.html", d.app.reportHtml, "utf8"); out.push(base + ".pruefbericht-app.html"); }
+  return out;
 }
 
-function report(o: Outcome, files: Record<string, string>) {
+async function writeOutputs(o: Outcome, d: Dual, dir: string, stem: string) {
+  await fs.mkdir(dir, { recursive: true });
+  const xml = path.join(dir, `${stem}.xrechnung.xml`), pdf = path.join(dir, `${stem}.xrechnung.pdf`);
+  await fs.writeFile(xml, o.xml, "utf8");
+  await fs.writeFile(pdf, o.pdf);
+  return [xml, pdf, ...(await writeReports(d, path.join(dir, stem)))];
+}
+
+function report(o: Outcome, d: Dual, orig: Dual | null, files: string[]) {
   const t = totals(o.invoice);
   return [
-    `Written:\n- ${files.xml}\n- ${files.pdf}\n- ${files.report}`,
-    o.original ? `Uploaded XML as received:\n${summary(o.original)}` : "",
-    `Generated XRechnung:\n${summary(o.validation)}`,
+    `Written:\n${files.map((f) => "- " + f).join("\n")}`,
+    orig ? `UPLOADED XML AS RECEIVED\n${dualSummary(orig)}` : "",
+    `GENERATED XRECHNUNG\n${dualSummary(d)}`,
     `Notes:\n${o.notes.map((n) => "- " + n).join("\n")}`,
     `Totals: net ${t.tax_exclusive.toFixed(2)}, VAT ${t.tax.toFixed(2)}, gross ${t.gross.toFixed(2)}, prepaid ${t.prepaid.toFixed(2)}, payable ${t.payable.toFixed(2)} ${o.invoice.currency}`,
     "Extracted invoice (fix fields and pass it to build_xrechnung to regenerate):\n" + JSON.stringify(o.invoice, null, 1),
@@ -91,6 +131,7 @@ let uiUrl: Promise<string> | null = null;
 function startUi(port: number): Promise<string> {
   return (uiUrl ??= new Promise((resolve, reject) => {
     const srv = http.createServer(async (req, res) => {
+      if (req.url?.startsWith("/api/kosit")) { void kositApi(req, res); return; }
       try {
         const u = decodeURIComponent(new URL(req.url || "/", "http://x").pathname);
         const f = path.resolve(APP, "." + (u.endsWith("/") ? u + "index.html" : u));
@@ -105,6 +146,8 @@ function startUi(port: number): Promise<string> {
     srv.listen(port, "127.0.0.1", () => resolve(`http://127.0.0.1:${(srv.address() as { port: number }).port}/`));
   }));
 }
+const kositApi = kositHandler(kosit);
+
 function openBrowser(url: string) {
   const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
   try { spawn(cmd, args as string[], { detached: true, stdio: "ignore" }).unref(); } catch { /* the URL is returned anyway */ }
@@ -138,8 +181,10 @@ server.registerTool("convert_to_xrechnung", {
   try {
     const bytes = new Uint8Array(await fs.readFile(file));
     const o = await processFile(path.basename(file), bytes, "auto", await validator(), await deps());
-    const files = await writeOutputs(o, out_dir ? expand(out_dir) : path.dirname(file), path.basename(file).replace(/\.[^.]+$/, ""));
-    return text(report(o, files));
+    const d = await official(o.xml, o.validation);
+    const orig = o.original && o.originalXml ? await official(o.originalXml, o.original) : null;
+    const files = await writeOutputs(o, d, out_dir ? expand(out_dir) : path.dirname(file), path.basename(file).replace(/\.[^.]+$/, ""));
+    return text(report(o, d, orig, files));
   } catch (e) {
     const msg = (e as Error).message;
     return fail(/Docling|WebGPU/.test(msg)
@@ -155,10 +200,10 @@ server.registerTool("validate_xrechnung", {
 }, async ({ path: p }) => {
   const file = expand(p);
   try {
-    const r = await (await validator()).validate(await fs.readFile(file, "utf8"), path.basename(file));
-    const out = file.replace(/\.[^.]+$/, "") + ".pruefbericht.html";
-    if (r.reportHtml) await fs.writeFile(out, r.reportHtml, "utf8");
-    return text(summary(r) + (r.reportHtml ? `\n\nReport: ${out}` : ""));
+    const xml = await fs.readFile(file, "utf8");
+    const d = await official(xml, await (await validator()).validate(xml, path.basename(file)));
+    const files = await writeReports(d, file.replace(/\.[^.]+$/, ""));
+    return text(dualSummary(d) + (files.length ? `\n\nReports:\n${files.map((f) => "- " + f).join("\n")}` : ""));
   } catch (e) { return fail(`Could not validate ${file}: ${(e as Error).message}`); }
 });
 
@@ -180,9 +225,24 @@ server.registerTool("build_xrechnung", {
   try {
     const inv = makeInvoice(invoice as Parameters<typeof makeInvoice>[0]);
     const o = await build(inv, await validator());
-    const files = await writeOutputs(o, expand(out_dir), safeName(name || inv.number || "invoice"));
-    return text(report(o, files));
+    const d = await official(o.xml, o.validation);
+    const files = await writeOutputs(o, d, expand(out_dir), safeName(name || inv.number || "invoice"));
+    return text(report(o, d, null, files));
   } catch (e) { return fail(`Could not build the XRechnung: ${(e as Error).message}`); }
 });
+
+// "xrechnung" prompt: one entry point for "convert and validate this file" (Claude Desktop lists it under the
+// extension in the + menu; Claude Code shows it as /mcp__pdf-md-xml__xrechnung).
+const XRECHNUNG_PROMPT = (file: string) =>
+  `Turn ${file ? `the invoice at ${file}` : "the invoice I give you (ask me for its absolute path if I haven't given one)"} into a valid XRechnung 3.0.\n` +
+  "1. If it is an XML e-invoice that should only be checked, call validate_xrechnung. Otherwise call convert_to_xrechnung.\n" +
+  "2. Report both validators' verdicts: the official KoSIT validator (Java) is authoritative; say clearly if the app's validator disagrees or if KoSIT could not run.\n" +
+  "3. For every error, name the field (BT number) and what is missing. Ask me only for values that are not in the document (e.g. buyer e-mail, Leitweg-ID, IBAN); never invent them.\n" +
+  "4. When I give the missing values, call build_xrechnung with the corrected fields and repeat until both validators accept, then list the output files.";
+server.registerPrompt("xrechnung", {
+  title: "XRechnung: convert and validate an invoice",
+  description: "Convert an invoice (PDF, CSV, XML) to XRechnung 3.0 and validate it with the official KoSIT validator and the app's validator.",
+  argsSchema: { file: z.string().optional().describe("Absolute path of the invoice file") },
+}, ({ file }) => ({ messages: [{ role: "user", content: { type: "text", text: XRECHNUNG_PROMPT(file || "") } }] }));
 
 server.connect(new StdioServerTransport()).catch((e) => { console.error(e); process.exit(1); });

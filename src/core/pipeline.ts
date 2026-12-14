@@ -26,6 +26,8 @@ export interface Outcome {
   pdf: Uint8Array;
   notes: string[];
   original: Result | null;
+  /** The uploaded (or PDF-embedded) UBL/CII XML, when there was one. */
+  originalXml: string | null;
   engine: string;
   sourceText: string;
 }
@@ -97,12 +99,12 @@ export function fillDefaults(inv: Invoice): string[] {
 export const safeName = (s: string) => s.replace(/[^\p{L}\p{N}\-_.]/gu, "_").slice(0, 60);
 
 export async function build(inv: Invoice, validator: Validator, notes: string[] = [], original: Result | null = null,
-  meta: { engine?: string; sourceText?: string } = {}): Promise<Outcome> {
+  meta: { engine?: string; sourceText?: string; originalXml?: string | null } = {}): Promise<Outcome> {
   notes = [...notes, ...fillDefaults(inv)];
   const xml = toUbl(inv);
   const validation = await validator.validate(xml, `${inv.number || "invoice"}.xml`);
   const pdf = await renderPdf(inv, xml, `${safeName(inv.number) || "invoice"}.xrechnung.xml`);
-  return { invoice: inv, xml, validation, pdf, notes, original, engine: meta.engine || "", sourceText: meta.sourceText || "" };
+  return { invoice: inv, xml, validation, pdf, notes, original, originalXml: meta.originalXml ?? null, engine: meta.engine || "", sourceText: meta.sourceText || "" };
 }
 
 export async function processFile(name: string, bytes: Uint8Array, engine: Engine, validator: Validator, deps: Deps): Promise<Outcome> {
@@ -121,5 +123,5 @@ export async function processFile(name: string, bytes: Uint8Array, engine: Engin
       (original.accepted ? "accepted." : `${original.messages.filter((m) => m.level === "error").length} error(s).`) +
       " The XRechnung UBL below is regenerated from its data.");
   }
-  return build(ing.invoice, validator, notes, original, { engine: ing.engine, sourceText: ing.sourceText });
+  return build(ing.invoice, validator, notes, original, { engine: ing.engine, sourceText: ing.sourceText, originalXml: ing.originalXml });
 }

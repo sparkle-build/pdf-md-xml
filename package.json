@@ -1,7 +1,7 @@
 {
   "name": "pdf-md-xml",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "kosit": "node scripts/build-kosit.mjs",

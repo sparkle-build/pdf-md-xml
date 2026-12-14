@@ -1,5 +1,5 @@
 import "./style.css";
-import { engines, rebuild, upload, type Engine, type Result, type Validation } from "./api";
+import { engines, kositCheck, rebuild, upload, type Engine, type KositState, type Result, type Validation } from "./api";
 import { fillForm, focusField, form, hasField, markBad, readForm } from "./form";
 import { fieldsFor } from "./rules";
 
@@ -75,6 +75,60 @@ form.onsubmit = async (e) => {
 };
 
 // ---------------------------------------------------------------- results
+function verdictBox(el: HTMLElement, v: Validation) {
+  const c = v.counts;
+  el.className = "verdict " + (v.accepted ? "ok" : "bad");
+  el.innerHTML = `<span class="big">${v.accepted ? "✓" : "✗"}</span>
+    <div>${v.accepted ? "Gültige XRechnung" : "Nicht gültig"}<small>${esc(v.recommendation)} · ${esc(v.scenario || "")}</small></div>
+    <div class="counts"><span class="pill error">${c.error} Fehler</span><span class="pill warning">${c.warning} Warnungen</span>
+    <span class="pill information">${c.information} Hinweise</span></div>`;
+}
+
+// Every check also goes to the official KoSIT validator (Java) when the page was served with it (extension, dev).
+let kositRun = 0;
+async function runKosit(r: Result) {
+  const run = ++kositRun;
+  const box = $("#verdict-kosit"), agree = $("#agree"), dl = $<HTMLAnchorElement>("#dlrepk");
+  box.className = "verdict pending";
+  box.textContent = "Offizieller KoSIT-Validator prüft … (beim ersten Mal startet Java, ca. 10 s)";
+  agree.classList.add("hidden");
+  dl.classList.add("hidden");
+  $<HTMLIFrameElement>("#report-kosit").removeAttribute("src");
+  $("#reportk-hint").textContent = "";
+  const k: KositState = await kositCheck(r.files!.xmlText, r.validation!);
+  if (run !== kositRun) return;
+  if (!k.available || !k.validation) {
+    box.className = "verdict na";
+    box.textContent = `Nicht geprüft: ${k.error}`;
+    agree.className = "agree bad";
+    agree.textContent = "Nur der App-Validator hat geprüft: das Ergebnis ist nicht vom offiziellen KoSIT-Validator bestätigt.";
+    $("#reportk-hint").textContent = k.error || "";
+  } else {
+    verdictBox(box, k.validation);
+    box.querySelector("small")!.append(` · ${k.info || ""}`);
+    const c = k.comparison!;
+    agree.className = "agree " + (c.agree ? "ok" : "bad");
+    agree.innerHTML = c.agree ? "✓ Beide Validatoren kommen zum selben Ergebnis (Urteil und Regelverstöße)."
+      : `✗ Die Validatoren weichen ab. Maßgeblich ist der offizielle KoSIT-Validator.<ul>${c.differences.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>`;
+    if (k.report) {
+      $<HTMLIFrameElement>("#report-kosit").src = k.report;
+      Object.assign(dl, { href: k.report, download: `${r.files!.name}.pruefbericht-kosit.html` });
+      dl.classList.remove("hidden");
+    }
+  }
+  agree.classList.remove("hidden");
+  // the uploaded XML as received, too
+  if (r.original_validation && r.files?.originalXmlText) {
+    const o = await kositCheck(r.files.originalXmlText, r.original_validation);
+    if (run !== kositRun) return;
+    $("#orig").insertAdjacentHTML("beforeend", o.available && o.validation
+      ? `<br><b>KoSIT-Validator (Java):</b> ${o.validation.accepted ? "✓ angenommen" : "✗ abgelehnt"} · ${o.validation.counts.error} Fehler, ` +
+        `${o.validation.counts.warning} Warnungen · ${o.comparison!.agree ? "gleiches Ergebnis wie die App" : "<b>weicht von der App ab</b>"}` +
+        (o.report ? ` · <a target="_blank" href="${o.report}">Bericht</a>` : "")
+      : `<br><b>KoSIT-Validator (Java):</b> nicht geprüft`);
+  }
+}
+
 function originalBox(o: Validation | null | undefined, report?: string) {
   const box = $("#orig");
   box.classList.toggle("hidden", !o);
@@ -102,13 +156,8 @@ function show(r: Result) {
   $("#empty").classList.toggle("hidden", !!v);
   if (!v || !r.files) { markBad([]); return; }
 
-  const c = v.counts;
-  const verdict = $("#verdict");
-  verdict.className = "verdict " + (v.accepted ? "ok" : "bad");
-  verdict.innerHTML = `<span class="big">${v.accepted ? "✓" : "✗"}</span>
-    <div>${v.accepted ? "Gültige XRechnung" : "Nicht gültig"}<small>${esc(v.recommendation)} · ${esc(v.scenario || "")}</small></div>
-    <div class="counts"><span class="pill error">${c.error} Fehler</span><span class="pill warning">${c.warning} Warnungen</span>
-    <span class="pill information">${c.information} Hinweise</span></div>`;
+  verdictBox($("#verdict"), v);
+  runKosit(r);
 
   const bad: string[] = [];
   $("#msgs").innerHTML = v.messages.length ? v.messages.map((m) => {

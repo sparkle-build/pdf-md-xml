@@ -15,7 +15,34 @@ npm test           # vitest: KoSIT pipeline, conversions, PDF round trip, DocTag
 XRECHNUNG_TESTSUITE=…/xrechnung-testsuite/src/test/business-cases/standard npx vitest run test/testsuite.test.ts
 ```
 
-## What runs where (all client-side)
+## Two validators on every check
+Every validation runs twice, and the results are shown side by side:
+
+1. **The official KoSIT validator** ([itplr-kosit/validator](https://github.com/itplr-kosit/validator) 1.6.3, Java),
+   running the unmodified XRechnung 3.0.2 configuration. Its result is the authoritative one.
+2. **The app's own validator**, which runs the same KoSIT configuration with SaxonJS and libxml2 (see below). It is
+   the only one that works on a plain static host.
+
+Any difference in verdict, scenario or findings (rule id and level) is flagged.
+- **Agreement:** all 66 official test-suite samples, plus all of them after conversion, give identical results in
+  both validators (`test/kosit-java.test.ts`).
+- **Two app bugs found this way and fixed:**
+  - SaxonJS's big-integer `mod` broke the IBAN check (BR-DE-19/20).
+  - The app had derived finding levels itself, instead of taking them from the report.
+
+**Where the KoSIT validator runs.** Java cannot run in a browser, so a local server runs it as a daemon on 127.0.0.1:
+the Claude extension (`open_validator_ui`, and every tool), or `npm run dev` / `npm run preview` (`/api/kosit`).
+On a static host the UI says the official check could not run.
+
+**What users need:** Java 11 or newer.
+- If it is installed (JAVA_HOME, PATH or the macOS java_home), it is used.
+- Otherwise the extension downloads an Eclipse Temurin JRE 21 once (about 50 MB, from Adoptium) into the user cache
+  folder.
+- The KoSIT jar itself is bundled with the extension. In dev it is downloaded once from Maven Central, with its
+  sha256 checked.
+- The first check starts Java (about 10 s); after that each check takes well under a second.
+
+## What runs where (app validator and UI: all client-side)
 | Step | Library |
 |---|---|
 | PDF text layer, rendering, attachments | pdf.js (`pdfjs-dist`) |
@@ -41,7 +68,10 @@ Checked against the [XRechnung test suite](https://github.com/itplr-kosit/xrechn
 ### Where the browser differs from the Java KoSIT validator
 - **Same rules, different engines.** Saxon-HE (Java) is replaced by SaxonJS and Xerces by libxml2. Results
   match on the test suite, but these are different implementations, so a rare edge case could differ.
-- **One patched stylesheet.** `default-report.xsl` contains one schema-aware pattern
+- **Two patched stylesheets (app validator only; the Java validator uses the originals).**
+  - `xr:checkIBAN` computes `xs:integer(<up to 34 digits>) mod 97`, which SaxonJS gets wrong. The patched copy
+    computes the same value in 7-digit steps.
+  - `default-report.xsl` contains one schema-aware pattern
   (`element(*, xs:base64Binary)`) that SaxonJS cannot compile. The build swaps it for an element-name match.
   It only affects how embedded attachments are shortened in the HTML report, not the verdict.
 - **SaxonJS in the browser.** npm only ships the Node build of SaxonJS. It is copied unmodified to `public/saxon/`
@@ -108,7 +138,8 @@ Claude Desktop → Settings → Extensions → Advanced settings → Install ext
 |---|---|
 | `open_validator_ui` | Serves the browser app from the extension on `127.0.0.1:8765` (next free port if taken) and opens it. Use it for scans and photos, which need Granite-Docling on WebGPU, or to edit fields by hand. |
 | `convert_to_xrechnung(path, out_dir?)` | PDF (text layer or embedded XML), CSV, XML or Markdown → `NAME.xrechnung.xml`, `NAME.xrechnung.pdf`, `NAME.pruefbericht.html`. Returns the verdict, the findings and the extracted fields. |
-| `validate_xrechnung(path)` | Checks a UBL/CII XML as-is and writes the KoSIT report. |
+| `validate_xrechnung(path)` | Checks a UBL/CII XML as-is with both validators. Writes `NAME.pruefbericht.html` (KoSIT, Java) and `NAME.pruefbericht-app.html`. |
+| prompt `xrechnung(file)` | Runs the whole flow: convert, report both validators, ask only for missing values, rebuild until both accept. In Claude Desktop it is in the **+** menu under the extension (Desktop does not list MCP prompts as slash commands). In Claude Code it is `/mcp__pdf-md-xml__xrechnung`. |
 | `build_xrechnung(invoice, out_dir)` | Rebuilds from corrected fields, e.g. after Claude adds a missing buyer e-mail or Leitweg-ID. |
 
 To build it yourself, run `npm run pack:extension`, which writes `build/pdf-md-xml-<version>.mcpb`.

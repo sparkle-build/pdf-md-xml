@@ -5,6 +5,7 @@
 //   3. XML Schema via libxml2 (xmllint-wasm), the same engine the Python version used
 // Engines and file access are injected so the same code runs in the browser and in Node (tests, .mcpb).
 import { XMLSerializer } from "@xmldom/xmldom";
+import { parseKositReport } from "./kosit";
 import { NS, XmlError, first, localName, nodes, parseXml, select, text } from "./xml";
 
 export interface Message { source: "xml" | "schema" | "schematron"; level: "error" | "warning" | "information"; text: string; code: string; location: string }
@@ -154,9 +155,13 @@ export class Validator {
     const accepted = nodes(rep, "/rep:report/rep:assessment[1]/rep:accept[1]").length > 0;
     const recommendation = text(first(rep, "(//h:p[starts-with(normalize-space(), 'Bewertung')])[1]"), ".");
     const html = first(rep, "/rep:report/rep:assessment/*/rep:explanation/h:html");
+    // Findings as the report states them (rep:message, levels after the scenario's customLevel handling), exactly
+    // like the Java validator's report, so both validators are compared on the same artefact.
+    const reported = parseKositReport(reportXml).messages;
     const order = { error: 0, warning: 1, information: 2 };
     msgs.sort((a, b) => order[a.level] - order[b.level]);
-    return { scenario: sc.name, accepted, recommendation: recommendation || (accepted ? "Annehmen" : "Zurückweisen"), messages: msgs,
+    return { scenario: sc.name, accepted, recommendation: recommendation || (accepted ? "Annehmen" : "Zurückweisen"),
+      messages: reported.length || !msgs.length ? reported : msgs,
       reportXml, reportHtml: html ? "<!DOCTYPE html>\n" + new XMLSerializer().serializeToString(html as never) : "" };
   }
 }
