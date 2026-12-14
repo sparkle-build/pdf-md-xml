@@ -7,10 +7,9 @@ official KoSIT validator. Everything runs on your computer.
 
 1. In Claude Code, run:
 
-   ```text
    /plugin marketplace add sparkle-build/pdf-md-xml
-   ```
-2. Type `/plugin`, open **Discover**, select **xrechnung** and choose **Install**.
+
+2. Type /plugin, open **Discover**, select **xrechnung** and choose **Install**.
 3. Start a new session.
 
 Needs Claude Code v2.1.324 or newer and access to this private repository on GitHub. Java 11+ is recommended; if you
