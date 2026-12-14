@@ -1,16 +1,21 @@
-// XRechnung band: a strip above the prompt in Claude Code (terminal, Desktop's Code tab, Cowork where mods run),
-// modelled on ponytail's band. It reads the overview the XRechnung Validator keeps (one Eintrag.json per invoice in
-// its store folder) and shows how many invoices are valid, the latest ones, and buttons for the overview page and
-// for /xrechnung:xrechnung. It never writes to the store: the MCP server owns it.
+// XRechnung band: one compact line above the prompt in Claude Code (terminal, Desktop's Code tab, Cowork where mods
+// run), modelled on ponytail's band. It reads the overview the XRechnung Validator keeps (one Eintrag.json per invoice
+// in its store folder) and shows how many invoices are valid and which fields the latest incomplete one is missing.
+// "Ergänzen" asks for those fields in the chat; "Übersicht" opens the overview page (live, with inputs, while the
+// MCP server runs). Details live in the overview, not here. It never writes to the store: the MCP server owns it.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-
 import type { Band, Item } from './types'
 
-const EMPTY: Band = { store: '', items: [], details: false }
+const EMPTY: Band = { store: '', items: [] }
 const band = atom({ plugin: 'xrechnung', key: 'band' } as const, EMPTY)
 const load = async ($: EngineInterface): Promise<Band> => ({ ...EMPTY, ...(await read($, band)) })
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p
+const short = (label: string) => label.replace(/ \(.*\)$/, '') // "Käufer: Elektronische Adresse (E-Mail)" -> "Käufer: Elektronische Adresse"
+
+async function mac($: EngineInterface) {
+  return (await $.process.run(['uname']).catch(() => undefined))?.stdout.trim() === 'Darwin'
+}
 
 // The same folder as extension/store.ts.
 async function storeDir($: EngineInterface): Promise<string> {
@@ -18,8 +23,7 @@ async function storeDir($: EngineInterface): Promise<string> {
   if (custom) return custom
   if ((await $.env.get('OS')) === 'Windows_NT') return `${(await $.env.get('APPDATA')) ?? (await $.env.get('USERPROFILE'))}\\xrechnung-validator`
   const home = (await $.env.get('HOME')) ?? ''
-  const mac = (await $.process.run(['uname']).catch(() => undefined))?.stdout.trim() === 'Darwin'
-  if (mac) return `${home}/Library/Application Support/xrechnung-validator`
+  if (await mac($)) return `${home}/Library/Application Support/xrechnung-validator`
   return `${(await $.env.get('XDG_DATA_HOME')) ?? `${home}/.local/share`}/xrechnung-validator`
 }
 
@@ -32,30 +36,26 @@ async function refresh($: EngineInterface) {
   for (const d of dirs) {
     try {
       const e = JSON.parse(await $.fs.read(`${root}/${d.name}/Eintrag.json`))
-      items.push({ file: base(e.source || e.xml || d.name), number: e.number || '', seller: e.seller || '', kosit: e.kosit || '',
-        errors: Number(e.errors) || 0, payable: e.payable || '', currency: e.currency || '', updated: e.updated || '' })
+      items.push({ file: base(e.source || e.xml || d.name), xml: e.xml || '', kosit: e.kosit || '', updated: e.updated || '',
+        missing: Array.isArray(e.missing) ? e.missing.map((m: { label: string; bt: string }) => `${short(m.label)} (${m.bt})`) : [] })
     } catch { /* not an entry */ }
   }
   items.sort((a, b) => b.updated.localeCompare(a.updated))
   await update($, band, (b) => ({ ...EMPTY, ...b, store, items }))
 }
 
+// The live page (with inputs) while the MCP server runs, else the saved page.
 async function openOverview($: EngineInterface) {
   const b = await load($)
-  const file = `${b.store}/Uebersicht.html`
-  if (!(await $.fs.exists(file))) return $.ui.toast('XRechnung: no overview yet. Convert an invoice first.')
+  let target = `${b.store}/Uebersicht.html`
+  try { target = JSON.parse(await $.fs.read(`${b.store}/live.json`)).url || target } catch { /* not running */ }
+  if (!target.startsWith('http') && !(await $.fs.exists(target))) return $.ui.toast('XRechnung: noch keine Übersicht. Erst eine Rechnung umwandeln.')
   const windows = (await $.env.get('OS')) === 'Windows_NT'
-  const mac = !windows && (await $.process.run(['uname'])).stdout.trim() === 'Darwin'
-  await $.process.run(windows ? ['cmd', '/c', 'start', '', file] : [mac ? 'open' : 'xdg-open', file])
+  await $.process.run(windows ? ['cmd', '/c', 'start', '', target] : [(await mac($)) ? 'open' : 'xdg-open', target])
 }
-
-const money = (x: string, cur: string) => (x ? `${Number(x).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}` : '')
-const tone = (k: string) => (k === 'gültig' ? 'success' : k === 'ungültig' ? 'error' : 'inactive')
 
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
-    const details = (await $.store.get('details')) === true
-    await update($, band, (b) => ({ ...EMPTY, ...b, details }))
     await refresh($).catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -74,51 +74,27 @@ export const register: Register = (on) => {
 
     const { Box, Text, Button } = $.ui.resolve(e)
     const width = e.surface === 'terminal' ? e.props.bodyColumns : undefined
-    const stack = (mine: NonNullable<typeof below>) => (below ? <Box flexDirection="column">{mine}{below}</Box> : mine)
     const valid = b.items.filter((i) => i.kosit === 'gültig').length
     const invalid = b.items.filter((i) => i.kosit === 'ungültig').length
-    const latest = b.items[0]
+    const todo = b.items.find((i) => i.kosit !== 'gültig' && i.missing.length > 0)
 
-    const overview = () => openOverview($).catch(() => $.ui.toast('XRechnung: could not open the overview'))
-    const convert = () => $.command.run({ command: 'xrechnung:xrechnung', args: '' })
-    const toggle = async () => {
-      await update($, band, (x) => ({ ...x, details: !x.details }))
-      await $.store.set('details', !b.details)
-    }
+    const overview = () => openOverview($).catch(() => $.ui.toast('XRechnung: Übersicht ließ sich nicht öffnen'))
+    const fill = () => todo && $.command.run({
+      command: 'xrechnung:xrechnung',
+      args: `Ergänze die fehlenden Angaben in ${todo.xml}: ${todo.missing.join(', ')}. Frag mich nach jedem Wert, dann build_xrechnung mit file ${todo.xml}.`,
+    })
 
-    const header = (
+    const mine = (
       <Box flexDirection="row" alignItems="center" gap={2} width={width}>
         <Text bold>XRechnung</Text>
-        <Text>{b.items.length} {b.items.length === 1 ? 'Rechnung' : 'Rechnungen'}</Text>
-        <Text color="success">✓ {valid} gültig</Text>
-        {invalid > 0 && <Text color="error">✗ {invalid} ungültig</Text>}
-        {!b.details && latest && (
-          <Text dimColor wrap="truncate-end">zuletzt {latest.file}: {latest.kosit}{latest.errors ? ` (${latest.errors} Fehler)` : ''}</Text>
-        )}
+        <Text color="success">✓ {valid}</Text>
+        {invalid > 0 && <Text color="error">✗ {invalid}</Text>}
+        {todo && <Text wrap="truncate-end">{todo.file}: fehlt {todo.missing.join(', ')}</Text>}
         <Box flexGrow={1} />
-        <Button key="convert" plain label="Umwandeln" onPress={convert} />
+        {todo && <Button key="fill" label="Ergänzen" onPress={fill} />}
         <Button key="overview" plain label="Übersicht" onPress={overview} />
-        <Button key="details" plain label={b.details ? 'Kompakt' : 'Details'} onPress={toggle} />
       </Box>
     )
-    if (!b.details) return stack(header)
-
-    return stack(
-      <Box flexDirection="column" width={width}>
-        {header}
-        {b.items.slice(0, 5).map((i) => (
-          <Box key={i.file + i.updated} flexDirection="row" gap={2}>
-            <Text color={tone(i.kosit)}>●</Text>
-            <Text wrap="truncate-end">{i.file}</Text>
-            <Text dimColor>{i.number}</Text>
-            <Text dimColor wrap="truncate-end">{i.seller}</Text>
-            <Box flexGrow={1} />
-            {i.errors > 0 && <Text color="error">{i.errors} Fehler</Text>}
-            <Text>{money(i.payable, i.currency)}</Text>
-          </Box>
-        ))}
-        {b.items.length > 5 && <Text dimColor>… und {b.items.length - 5} weitere in der Übersicht</Text>}
-      </Box>
-    )
+    return below ? <Box flexDirection="column">{mine}{below}</Box> : mine
   }).catch(($, e, next) => next(e))
 }

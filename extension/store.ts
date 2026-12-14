@@ -33,6 +33,10 @@ export interface Entry {
   kosit: "gültig" | "ungültig" | "nicht geprüft";
   app: "gültig" | "ungültig";
   errors: number;
+  /** fields the errors point at (key as in Rechnungsdaten.json, e.g. buyer.email) */
+  missing?: { key: string; label: string; bt: string }[];
+  /** the errors of the authoritative validator (KoSIT, else the app), shortened */
+  problems?: { code: string; text: string }[];
   /** what the chat view showed last */
   view: ViewData;
 }

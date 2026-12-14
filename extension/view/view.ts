@@ -4,6 +4,7 @@
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import type { Check, Finding, ViewData } from "./data";
+import { FIELDS, hotFields } from "./fields";
 
 declare const __VERSION__: string;
 const root = document.getElementById("root")!;
@@ -48,33 +49,6 @@ function checkBlock(c: Check, many: boolean) {
     ${list.length ? `<ul class="findings">${list.map(findingLi).join("")}</ul>` : ""}`;
 }
 
-// The fields the form offers, with their EN 16931 business terms (BT); lines and allowances stay as they are.
-const FIELDS: [string, [string, string, string][]][] = [
-  ["Rechnung", [["number", "Rechnungsnummer", "BT-1"], ["issue_date", "Rechnungsdatum (JJJJ-MM-TT)", "BT-2"], ["due_date", "Fälligkeitsdatum", "BT-9"],
-    ["buyer_reference", "Leitweg-ID / Käuferreferenz", "BT-10"], ["order_reference", "Bestellnummer", "BT-13"], ["delivery_date", "Leistungsdatum", "BT-72"],
-    ["period_start", "Leistungszeitraum von", "BT-73"], ["period_end", "Leistungszeitraum bis", "BT-74"], ["currency", "Währung", "BT-5"]]],
-  ["Verkäufer", [["seller.name", "Name", "BT-27"], ["seller.street", "Straße", "BT-35"], ["seller.postcode", "PLZ", "BT-38"], ["seller.city", "Ort", "BT-37"],
-    ["seller.country", "Land", "BT-40"], ["seller.email", "Elektronische Adresse (E-Mail)", "BT-34"], ["seller.vat_id", "USt-IdNr.", "BT-31"],
-    ["seller.tax_number", "Steuernummer", "BT-32"], ["seller.contact_name", "Kontakt Name", "BT-41"], ["seller.phone", "Kontakt Telefon", "BT-42"],
-    ["seller.contact_email", "Kontakt E-Mail", "BT-43"]]],
-  ["Käufer", [["buyer.name", "Name", "BT-44"], ["buyer.street", "Straße", "BT-50"], ["buyer.postcode", "PLZ", "BT-53"], ["buyer.city", "Ort", "BT-52"],
-    ["buyer.country", "Land", "BT-55"], ["buyer.email", "Elektronische Adresse (E-Mail)", "BT-49"], ["buyer.vat_id", "USt-IdNr.", "BT-48"]]],
-  ["Zahlung", [["iban", "IBAN", "BT-84"], ["bic", "BIC", "BT-86"], ["account_name", "Kontoinhaber", "BT-85"], ["payment_means", "Zahlungsart (58 = SEPA)", "BT-81"],
-    ["payment_terms", "Zahlungsbedingungen", "BT-20"], ["prepaid_amount", "Bereits gezahlt", "BT-113"], ["exemption_reason", "Befreiungsgrund", "BT-120"]]],
-];
-// Which BTs the errors talk about (the KoSIT/XRechnung texts name them, e.g. "[BR-DE-15] ... (BT-10)").
-const BT_ALIASES: Record<string, string[]> = {
-  "BT-34": ["PEPPOL-EN16931-R020"], "BT-49": ["PEPPOL-EN16931-R010"], "BT-10": ["BR-DE-15"], "BT-84": ["BR-DE-19", "BR-DE-23", "BR-50"],
-  "BT-41": ["BR-DE-5"], "BT-42": ["BR-DE-6"], "BT-43": ["BR-DE-7"], "BT-31": ["BR-S-02"], "BT-1": ["BR-02"], "BT-2": ["BR-03"],
-};
-function hotFields(c?: Check): Set<string> {
-  const text = (c ? (c.kosit || c.app).findings.filter((f) => f.level === "error").map((f) => `${f.code} ${f.text}`).join(" ") : "");
-  const hot = new Set<string>();
-  for (const [, fs] of FIELDS) for (const [, , bt] of fs)
-    if (new RegExp(`\\b${bt}\\b`).test(text) || (BT_ALIASES[bt] || []).some((a) => new RegExp(`\\b${a}\\b`).test(text))) hot.add(bt);
-  return hot;
-}
-
 const get = (inv: Record<string, unknown>, k: string) => {
   const [a, b] = k.split(".");
   const v = b ? (inv[a] as Record<string, unknown> | undefined)?.[b] : inv[a];
@@ -105,7 +79,8 @@ function render(d: ViewData) {
     html += d.rows.length ? `<table class="rows"><thead><tr><th>Datei</th><th>Nr.</th><th>Verkäufer</th><th>KoSIT</th><th>App</th><th>Fehler</th><th>Zahlbetrag</th>${d.kind === "folder" ? "<th>Hinweis</th>" : ""}</tr></thead><tbody>${d.rows.map((r, i) =>
       `<tr${r.xml ? ` class="open" data-i="${i}" tabindex="0" title="Öffnen"` : ""}><td>${esc(r.file)}</td><td>${esc(r.number)}</td><td>${esc(r.seller)}</td>
        <td class="${st(r.kosit)}">${esc(r.kosit)}</td><td class="${st(r.app)}">${esc(r.app)}${r.agree === "NEIN" ? " ≠" : ""}</td>
-       <td>${esc(r.errors)}</td><td>${esc(r.payable)}</td>${d.kind === "folder" ? `<td class="muted">${esc(r.hint)}</td>` : ""}</tr>`).join("")}</tbody></table>` : "";
+       <td>${esc(r.errors)}</td><td>${esc(r.payable)}</td>${d.kind === "folder" ? `<td class="muted">${esc(r.hint)}</td>` : ""}</tr>${
+      r.missing ? `<tr class="sub"><td colspan="${d.kind === "folder" ? 8 : 7}"><span class="bad">Fehlt:</span> ${esc(r.missing)} <span class="muted">· zum Ergänzen Zeile anklicken</span></td></tr>` : ""}`).join("")}</tbody></table>` : "";
   }
   for (const c of d.checks || []) html += checkBlock(c, (d.checks || []).length > 1);
   if (d.totals) {

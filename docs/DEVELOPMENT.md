@@ -217,12 +217,21 @@ Linux are replaced with `_`.
   - sharp (WebAssembly build).
 
 ## The band (Claude Code mod)
-`agents/claude/band/register.tsx` draws a strip above the prompt (`ui.render` for `AbovePrompt`), modelled on
-ponytail's band. It reads the store's `Eintrag.json` files at `session.start` and after each turn, never writes to the
-store, and opens `Uebersicht.html` or runs `/xrechnung:xrechnung` from its buttons. Its state type is in
-`band/types.d.ts` (named by `"types"` in plugin.json); `agents/claude/band.json` lists the module. The plugin build
-copies both to `plugins/claude/hooks/`. Mods run only in Claude Code (terminal, Desktop Code tab) and in most Cowork
-tasks, never in chat.
+`agents/claude/band/register.tsx` draws one line above the prompt (`ui.render` for `AbovePrompt`), modelled on
+ponytail's band: valid/invalid counts and the missing fields of the latest incomplete invoice. **Ergänzen** runs
+`/xrechnung:xrechnung` with a request to ask for those fields; **Übersicht** opens the live overview (the URL in
+`<store>/live.json`) or else `Uebersicht.html`. Details stay in the overview. It reads the store's `Eintrag.json`
+files at `session.start` and after each turn and never writes to the store. Its state type is in `band/types.d.ts`
+(named by `"types"` in plugin.json); `agents/claude/band.json` lists the module. The plugin build copies both to
+`plugins/claude/hooks/`. Mods run only in Claude Code (terminal, Desktop Code tab) and in most Cowork tasks, never in chat.
+
+## The live overview page
+`extension/live.ts` runs a small HTTP server on 127.0.0.1 (random port) inside the MCP server and writes its URL to
+`<store>/live.json`. Every request needs the random token in the URL and the server's own Host header. `GET /` is
+the overview with inputs for the missing fields (`missingFields` in `extension/view/fields.ts`, from the rule IDs and
+BT numbers in the errors); `POST /api/save` merges the typed fields into `Rechnungsdaten.json`, rebuilds through the
+same path as `build_xrechnung`, checks with both validators and overwrites the XML in place.
+`open_xrechnung_overview` with `browser` opens this page.
 
 Tests: `agents/claude/tests/band.test.tsx`, run with `claude plugin test` in a copy of `plugins/claude` that has the
 `tests/` folder. Hooks are disabled in Claude's cloud sessions, so run them on a local machine.

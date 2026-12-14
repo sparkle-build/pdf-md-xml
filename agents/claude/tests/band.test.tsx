@@ -5,17 +5,18 @@ const BAND = {
   props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100, scroll: { offset: 0, bodyRows: 12 }, view: {} },
 } as const
 const STORE = '/home/u/.local/share/xrechnung-validator'
-const entry = (source: string, kosit: string, errors: number, updated: string) => JSON.stringify({
-  source, xml: source.replace(/\.\w+$/, '.xml'), number: 'RE-1', seller: 'Holzbau GmbH', kosit, errors, payable: '1297.10', currency: 'EUR', updated,
-})
+const entry = (source: string, kosit: string, missing: { label: string; bt: string }[], updated: string) =>
+  JSON.stringify({ source, xml: source.replace(/\.\w+$/, '.xml'), kosit, missing, updated })
 
-function files(on: Parameters<Parameters<typeof test>[1]>[1], entries: Record<string, string>) {
+// One fake per engine call (the harness refuses a second registration); runs collects the commands started.
+function files(on: Parameters<Parameters<typeof test>[1]>[1], entries: Record<string, string>, extra: Record<string, string> = {}, runs: string[][] = []) {
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: 'Linux\n', stderr: '' } }) as never)
+  on('process.run', ($, e) => { runs.push(e.argv); return { value: { exitCode: 0, stdout: 'Linux\n', stderr: '' } } as never })
   on('fs.list', ($, e) => ({ value: e.path === `${STORE}/Rechnungen` ? Object.keys(entries).map((name) => ({ name, kind: 'dir' })) : [] }) as never)
   on('fs.read', ($, e) => {
     const m = e.path.match(/Rechnungen\/([^/]+)\/Eintrag\.json$/)
-    return (m && entries[m[1]] ? { value: entries[m[1]] } : { deny: 'missing' }) as never
+    const v = m ? entries[m[1]] : extra[e.path]
+    return (v ? { value: v } : { deny: 'missing' }) as never
   })
   on('fs.exists', () => ({ value: true }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -31,37 +32,47 @@ test('the band stays empty before the first invoice', async ($, on) => {
   await ui.unmount()
 })
 
-test('the band counts valid and invalid invoices and switches to details', async ($, on) => {
+test('the band shows the counts and the missing fields of the latest incomplete invoice', async ($, on) => {
   mock.clock(on)
   mock.store(on)
   files(on, {
-    'a-1': entry('/w/a.pdf', 'gültig', 0, '2026-12-14T10:00:00Z'),
-    'b-2': entry('/w/b.pdf', 'ungültig', 3, '2026-12-14T11:00:00Z'),
+    'a-1': entry('/w/a.pdf', 'gültig', [], '2026-12-14T10:00:00Z'),
+    'b-2': entry('/w/b.pdf', 'ungültig', [{ label: 'Käufer: Elektronische Adresse (E-Mail)', bt: 'BT-49' }], '2026-12-14T11:00:00Z'),
   })
+  const runs: { command: string; args: string }[] = []
+  on('command.run', ($, e) => { runs.push(e as never); return { text: '' } as never })
   await $.session.start({ cwd: '/w', surface: null } as never)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'xrechnung', surface, ...BAND })
-    expect(await ui.find({ type: 'Text', text: /1 gültig/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /1 ungültig/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /zuletzt b\.pdf/ })).toBeDefined()
-    expect(await ui.find({ key: 'overview' })).toBeDefined()
-    await ui.press({ key: 'details' })
-    expect(await ui.find({ type: 'Text', text: /3 Fehler/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /a\.pdf/ })).toBeDefined()
-    await ui.press({ key: 'details' })
+    expect(await ui.find({ type: 'Text', text: /✓ 1/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /✗ 1/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /b\.pdf: fehlt Käufer: Elektronische Adresse \(BT-49\)/ })).toBeDefined()
+    await ui.press({ key: 'fill' })
     await ui.unmount()
   }
+  expect(runs[0]?.command).toBe('xrechnung:xrechnung')
+  expect(runs[0]?.args).toContain('/w/b.xml')
 })
 
-test('Übersicht opens the overview page', async ($, on) => {
+test('without missing fields there is no Ergänzen button', async ($, on) => {
   mock.clock(on)
   mock.store(on)
-  files(on, { 'a-1': entry('/w/a.pdf', 'gültig', 0, '2026-12-14T10:00:00Z') })
+  files(on, { 'a-1': entry('/w/a.pdf', 'gültig', [], '2026-12-14T10:00:00Z') })
+  await $.session.start({ cwd: '/w', surface: null } as never)
+  const ui = await $.ui.mount({ plugin: 'xrechnung', surface: 'terminal', ...BAND })
+  expect(await ui.find({ key: 'fill' })).toBeUndefined()
+  expect(await ui.find({ key: 'overview' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('Übersicht opens the live page when the server runs, else the saved page', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
   const runs: string[][] = []
-  on('process.run', ($, e) => { runs.push(e.argv); return { value: { exitCode: 0, stdout: 'Linux\n', stderr: '' } } as never })
+  files(on, { 'a-1': entry('/w/a.pdf', 'gültig', [], '2026-12-14T10:00:00Z') }, { [`${STORE}/live.json`]: '{"url":"http://127.0.0.1:5000/?t=x"}' }, runs)
   await $.session.start({ cwd: '/w', surface: null } as never)
   const ui = await $.ui.mount({ plugin: 'xrechnung', surface: 'terminal', ...BAND })
   await ui.press({ key: 'overview' })
-  expect(runs.some((a) => a[0] === 'xdg-open' && a[1] === `${STORE}/Uebersicht.html`)).toBe(true)
+  expect(runs.some((a) => a[0] === 'xdg-open' && a[1] === 'http://127.0.0.1:5000/?t=x')).toBe(true)
   await ui.unmount()
 })

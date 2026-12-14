@@ -1,4 +1,4 @@
-# XRechnung Validator 0.9.0 (Claude plugin)
+# XRechnung Validator 0.10.0 (Claude plugin)
 
 Turns invoices into valid German e-invoices (XRechnung 3.0, UBL). It reads PDFs with a text layer or embedded
 ZUGFeRD/Factur-X XML, scans and photos (with Docling), CSV and any XML. Every result is checked twice: by the

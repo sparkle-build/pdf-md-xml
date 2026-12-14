@@ -83,13 +83,16 @@ hold ⌥ and choose "Copy … as Pathname". On Windows, Shift + right-click the 
 file. XRechnungen that the extension wrote itself are not converted again.
 
 **The overview:** ask "show the XRechnung overview" (or `/xrechnung:uebersicht` with the plugin). The chat lists every
-invoice you have converted or checked, newest first. Click one to see its result and edit it. **Im Browser öffnen**
-opens the same overview as a page in your browser, with search and links to the XML, the PDF and the reports.
+invoice you have converted or checked, newest first, with the fields that are missing. Click one to see its errors and
+fill in the missing fields. **Im Browser öffnen** opens the same overview as a page in your browser: invalid invoices
+show their errors and an input for each missing field. **Speichern und prüfen** rebuilds the invoice, checks it with
+both validators and updates the XML next to it. The page works while Claude is open; a saved copy
+(`Uebersicht.html`) can be read any time but has no inputs.
 
-**The band (Claude Code with the plugin):** above the prompt, a strip shows how many invoices are valid and the latest
-one, with buttons **Umwandeln**, **Übersicht** (opens the overview page) and **Details** (the five latest invoices).
-It appears after your first invoice. It runs in Claude Code in the terminal, in Claude Desktop's Code tab and in most
-Cowork tasks, not in a normal chat.
+**The band (Claude Code with the plugin):** one line above the prompt shows how many invoices are valid and which
+fields the latest incomplete one is missing. **Ergänzen** has Claude ask you for those values in the chat; **Übersicht**
+opens the overview page with all details. It appears after your first invoice and runs in Claude Code (terminal and
+Claude Desktop's Code tab) and in most Cowork tasks, not in a normal chat.
 
 **Scans and photos** (PNG/JPG, or PDFs without selectable text) are read with **Docling** (see section 1). Reading
 takes from a few seconds to a few minutes per page. The very first run also downloads the model. While Docling is

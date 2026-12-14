@@ -16,6 +16,8 @@ export interface Totals { net: string; vat: string; gross: string; prepaid: stri
 export interface Row {
   file: string; xml: string; number: string; seller: string;
   kosit: string; app: string; agree: string; errors: string; payable: string; hint: string;
+  /** labels of the fields the errors point at */
+  missing?: string;
 }
 export interface ViewData {
   kind: "invoice" | "validation" | "folder" | "overview" | "scan" | "error";

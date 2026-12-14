@@ -31,6 +31,8 @@ import { scanPageImages, type PageImage } from "../src/node/page-images";
 import type { Check, Row, ViewData } from "./view/data";
 import { BOARD, DATA, REPORT_APP, REPORT_KOSIT, entries, entryBySource, entryDir, entryFor, saveEntry, storeDir, type Entry } from "./store";
 import { boardHtml } from "./board";
+import { FIELDS, missingFields } from "./view/fields";
+import { startLive } from "./live";
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === "string" ? __VERSION__ : "dev";
@@ -169,6 +171,9 @@ async function remember(source: string, xml: string, d: Dual, view: ViewData, in
     payable: t ? t.payable.toFixed(2) : "", currency: inv?.currency || "",
     kosit: state(d.kosit), app: d.app.accepted ? "gültig" : "ungültig",
     errors: (d.kosit || d.app).messages.filter((m) => m.level === "error").length,
+    missing: inv ? missingFields(view.checks?.at(-1)) : [],
+    problems: (d.kosit || d.app).messages.filter((m) => m.level === "error").slice(0, 12)
+      .map((m) => ({ code: m.code || m.source, text: m.text.replace(/\s+/g, " ").slice(0, 300) })),
   }).catch((e) => console.error("could not save the overview entry:", e.message));
   await writeBoardFile().catch((e) => console.error("could not write the overview:", e.message));
 }
@@ -182,6 +187,7 @@ const rowOf = (e: Entry, root?: string): Row => ({
   file: root ? path.relative(root, e.source) : path.basename(e.source), xml: e.xml, number: e.number, seller: e.seller,
   kosit: e.kosit, app: e.app, agree: e.view.checks?.at(-1)?.agree === false ? "NEIN" : "ja", errors: String(e.errors || ""),
   payable: e.payable ? Number(e.payable).toFixed(2).replace(".", ",") : "", hint: "",
+  missing: (e.missing || []).map((m) => `${m.label} (${m.bt})`).join(", "),
 });
 
 // Readers: auto = embedded XML, else the PDF text layer, else (scans, photos) Docling if available, else the page
@@ -412,22 +418,46 @@ registerAppTool(server, "build_xrechnung", {
     file: z.string().describe("The XRechnung XML to update in place, or the original invoice file (PDF, scan, CSV …)"),
   },
   _meta: ui,
-}, async ({ invoice, file: f }) => {
+}, async ({ invoice, file }) => {
   try {
-    const file = expand(f);
-    const known = await entryFor(file) || (isXml(file) ? await entryBySource(file) : null);
-    // an XRechnung we wrote (or one being validated): update it; an original invoice: write its XRechnung next to it
-    const xml = known ? known.xml : isXml(file) ? file : xmlFor(file);
-    const source = known ? known.source : file;
-    const inv = makeInvoice(invoice as Parameters<typeof makeInvoice>[0]);
-    const o = await build(inv, await validator());
-    const d = await official(o.xml, o.validation);
-    const files = await writeOutputs(o, d, source, xml);
-    const view = invoiceView(path.basename(xml), o, d, null, xml, files);
-    await remember(source, xml, d, view, o.invoice);
+    const { o, d, xml, files, view } = await buildAt(invoice, expand(file));
     return withView(report(o, d, null, files, xml), view);
   } catch (e) { return fail(`Could not build the XRechnung: ${(e as Error).message}`); }
 });
+
+/** builds from fields: an XRechnung we wrote (or one validated) is updated in place; an original invoice gets its XML next to it */
+async function buildAt(invoice: Record<string, unknown>, file: string) {
+  const known = await entryFor(file) || (isXml(file) ? await entryBySource(file) : null);
+  const xml = known ? known.xml : isXml(file) ? file : xmlFor(file);
+  const source = known ? known.source : file;
+  const inv = makeInvoice(invoice as Parameters<typeof makeInvoice>[0]);
+  const o = await build(inv, await validator());
+  const d = await official(o.xml, o.validation);
+  const files = await writeOutputs(o, d, source, xml);
+  const view = invoiceView(path.basename(xml), o, d, null, xml, files);
+  await remember(source, xml, d, view, o.invoice);
+  return { o, d, xml, files, view };
+}
+
+// The live overview page (extension/live.ts): the fields typed there are merged into the stored fields and rebuilt.
+const live = startLive(storeDir(), {
+  page: async (token) => boardHtml(await entries(), new Date(), VERSION, token),
+  save: async (xml, fields) => {
+    const e = await entryFor(xml);
+    if (!e) throw new Error("Diese Rechnung ist nicht in der Übersicht.");
+    const inv = JSON.parse(await fs.readFile(path.join(entryDir(e.xml), DATA), "utf8")) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(fields)) {
+      if (!FIELD_KEYS.has(k)) continue;
+      const [a, b] = k.split(".");
+      if (b) inv[a] = { ...(inv[a] as Record<string, unknown> | undefined), [b]: String(v).trim() };
+      else inv[a] = String(v).trim();
+    }
+    const { d } = await buildAt(inv, e.xml);
+    return { kosit: state(d.kosit), app: d.app.accepted ? "gültig" : "ungültig", errors: (d.kosit || d.app).messages.filter((m) => m.level === "error").length };
+  },
+});
+live.catch((e) => console.error("live overview not started:", e.message));
+const FIELD_KEYS = new Set(FIELDS.flatMap(([, fs]) => fs.map(([k]) => k)));
 
 registerAppTool(server, "open_xrechnung_overview", {
   title: "Open the XRechnung overview",
@@ -444,11 +474,13 @@ registerAppTool(server, "open_xrechnung_overview", {
     const board = await writeBoardFile();
     const q = (search || "").toLowerCase();
     const list = (await entries()).filter((e) => !q || [e.source, e.xml, e.number, e.seller, e.buyer].join(" ").toLowerCase().includes(q));
-    if (browser) openInBrowser(board);
+    const url = await live.then((l) => l.url, () => "");
+    if (browser) openInBrowser(url || board);
     const rows = list.map((e) => rowOf(e));
     const valid = list.filter((e) => e.kosit === "gültig").length;
-    const lines = list.slice(0, 50).map((e) => `- ${e.source}: ${e.kosit} (KoSIT), app ${e.app}, ${e.errors} error(s)${e.payable ? `, ${e.payable} ${e.currency}` : ""}; XRechnung ${e.xml}`);
-    return withView(`${list.length} invoice(s), ${valid} valid according to KoSIT.${browser ? " Opened in the browser:" : " Page:"} ${board}\n${lines.join("\n")}`,
+    const lines = list.slice(0, 50).map((e) => `- ${e.source}: ${e.kosit} (KoSIT), app ${e.app}, ${e.errors} error(s)${e.payable ? `, ${e.payable} ${e.currency}` : ""}; XRechnung ${e.xml}` +
+      (e.missing?.length ? `; missing: ${e.missing.map((m) => `${m.label} (${m.bt}, field ${m.key})`).join(", ")}` : ""));
+    return withView(`${list.length} invoice(s), ${valid} valid according to KoSIT.${browser ? " Opened in the browser" : " Page"} (missing fields can be filled in there): ${url || board}\n${lines.join("\n")}`,
       { kind: "overview", title: "XRechnung-Übersicht", message: list.length ? `${list.length} Rechnung(en), ${valid} gültig laut KoSIT` : "Noch keine Rechnungen.", rows, board });
   } catch (e) { return fail(`Could not open the overview: ${(e as Error).message}`); }
 });
