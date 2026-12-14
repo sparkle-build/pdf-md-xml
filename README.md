@@ -3,40 +3,28 @@
 Turns invoices (PDF, scan, photo, CSV, XML) into valid German e-invoices (XRechnung 3.0) and checks each one with the
 official KoSIT validator. Everything runs on your computer.
 
-## Install
+## Install (Claude Code)
 
-**Claude Desktop (chat)**, on macOS or Windows:
-1. Download `xrechnung-validator-<version>.mcpb` and `xrechnung-skill.zip` from the
-   [Releases page](https://github.com/sparkle-build/pdf-md-xml/releases).
-2. Double-click the `.mcpb` file and confirm. It appears under **Settings → Extensions**; restart Claude Desktop.
-3. **Settings → Capabilities → Skills → Upload skill**, and pick `xrechnung-skill.zip`.
-
-   Or, instead of step 3, add the plugin: **Customize → Plugins → Add → Add marketplace**, enter
-   `sparkle-build/pdf-md-xml`, then add **xrechnung**.
-
-**Claude Code and Cowork**: one plugin brings everything.
 ```
 /plugin marketplace add sparkle-build/pdf-md-xml
 /plugin install xrechnung@xrechnung
 ```
-In Cowork, use **Customize → Plugins → Add → Add marketplace** with `sparkle-build/pdf-md-xml`.
-
-The repository is private, so you need access to it on GitHub. Java 11+ is recommended. If you don't have it, the
-validator downloads it once.
+Needs Claude Code v2.1.324 or newer and access to this private repository on GitHub. Java 11+ is recommended; if you
+don't have it, the validator downloads it once.
 
 ## Use
 
-Type `/xrechnung` and the file or folder, or just ask:
+Type `/xrechnung:xrechnung` and the file or folder, or just ask:
 ```
-/xrechnung ~/Rechnungen/Rechnung 17.pdf
+/xrechnung:xrechnung ~/Rechnungen/Rechnung 17.pdf
 Convert all invoices in ~/Rechnungen to XRechnung
-Show the XRechnung overview
+/xrechnung:uebersicht
 ```
-- The result appears in the chat: both verdicts, the errors, and the fields, which you can fill in there.
-  Or tell Claude the missing values, for example "the buyer's e-mail is rechnung@example.de".
+- Claude reports both validators' verdicts and the errors, and asks you for missing values, for example the buyer's
+  e-mail.
 - The XRechnung is saved next to the invoice under the same name (`Rechnung 17.pdf` → `Rechnung 17.xml`). Every
   correction updates that same file.
-- **The overview** lists every invoice you have converted, in the chat or in your browser (`/xrechnung:uebersicht`
-  with the plugin). In Claude Code, the plugin also shows it as a band above the prompt.
+- A band above the prompt shows how many invoices are valid and what is missing. **Ergänzen** asks for the missing
+  values, **Übersicht** opens the overview in your browser, where you can also fill them in.
 
 Details and troubleshooting: [docs/USER-GUIDE.md](docs/USER-GUIDE.md). Developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
