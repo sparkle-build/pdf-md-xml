@@ -10,6 +10,7 @@ and only if Docling is used.
 npm install
 npm run dev        # http://localhost:5173 (compiles the KoSIT stylesheets on first run, ~45 s, then cached)
 npm run build      # static site in dist/ (host it anywhere, or `npm run preview`)
+npm run pack:extension   # Claude Desktop extension -> build/pdf-md-xml-<version>.mcpb
 npm test           # vitest: KoSIT pipeline, conversions, PDF round trip, DocTags
 XRECHNUNG_TESTSUITE=…/xrechnung-testsuite/src/test/business-cases/standard npx vitest run test/testsuite.test.ts
 ```
@@ -95,9 +96,24 @@ rebuilt PDF and the KoSIT report.
 - **Buyer reference:** if no Leitweg-ID is found, the order or project number is used as BT-10, and a note says so.
 - Text extraction from arbitrary PDFs is heuristic: always review the fields before sending an invoice.
 
-## Claude Desktop extension
-The earlier Python `.mcpb` extension was removed with the Python code. It will come back as a Node extension
-built on the same `src/core` (the tests already run that core under Node: `test/engines.ts`).
+## Claude Desktop extension (.mcpb)
+The same core also ships as a Claude Desktop extension. It needs no Python and no install step: Claude Desktop runs
+it with its built-in Node.
+
+**Install:** download `pdf-md-xml-<version>.mcpb` from the
+[Releases](https://github.com/sparkle-build/pdf-md-xml/releases) page. Then either double-click it, or go to
+Claude Desktop → Settings → Extensions → Advanced settings → Install extension… and pick the file.
+
+| Tool | What it does |
+|---|---|
+| `open_validator_ui` | Serves the browser app from the extension on `127.0.0.1:8765` (next free port if taken) and opens it. Use it for scans and photos, which need Granite-Docling on WebGPU, or to edit fields by hand. |
+| `convert_to_xrechnung(path, out_dir?)` | PDF (text layer or embedded XML), CSV, XML or Markdown → `NAME.xrechnung.xml`, `NAME.xrechnung.pdf`, `NAME.pruefbericht.html`. Returns the verdict, the findings and the extracted fields. |
+| `validate_xrechnung(path)` | Checks a UBL/CII XML as-is and writes the KoSIT report. |
+| `build_xrechnung(invoice, out_dir)` | Rebuilds from corrected fields, e.g. after Claude adds a missing buyer e-mail or Leitweg-ID. |
+
+To build it yourself, run `npm run pack:extension`, which writes `build/pdf-md-xml-<version>.mcpb`.
+The extension bundles the MCP server (esbuild), the built app (`dist/`, which also holds the KoSIT data) and the
+unmodified runtime packages SaxonJS, xmllint-wasm and pdf.js.
 
 ## Layout
 ```
@@ -105,6 +121,9 @@ index.html, src/main.ts, src/form.ts, src/rules.ts   UI
 src/api.ts                 in-browser "backend": file → invoice → UBL → validation → PDF (blob URLs)
 src/engines.ts             SaxonJS + xmllint-wasm + /kosit files for the validator
 src/docling.ts             Granite-Docling on WebGPU
+src/node/engines.ts        Node engines (extension, tests)
+extension/server.ts        MCP server of the Claude Desktop extension
+scripts/pack-extension.mjs builds the .mcpb
 src/core/                  environment-neutral core (browser and Node)
   validator.ts             KoSIT check pipeline
   model.ts, num.ts         invoice model, totals, VAT breakdown, decimals
