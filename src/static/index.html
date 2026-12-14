@@ -4,74 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>XRechnung Validator</title>
-<style>
-  :root {
-    --bg: #f6f7f9; --panel: #fff; --ink: #1c2330; --muted: #667085; --line: #e3e7ee;
-    --accent: #2f5bd3; --ok: #1f7a4d; --ok-bg: #e7f6ee; --err: #b42318; --err-bg: #fdecea;
-    --warn: #a15c07; --warn-bg: #fff4e0; --info: #475467; --info-bg: #eef1f5;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
-  header { display: flex; align-items: baseline; gap: 12px; padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  header h1 { font-size: 17px; margin: 0; }
-  header span { color: var(--muted); font-size: 12.5px; }
-  main { display: grid; grid-template-columns: minmax(380px, 460px) 1fr; gap: 16px; padding: 16px 22px; height: calc(100vh - 54px); }
-  .col { overflow: auto; min-height: 0; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
-  .drop { border: 2px dashed #b9c3d3; border-radius: 10px; padding: 22px; text-align: center; cursor: pointer; transition: .15s; background: #fbfcfe; }
-  .drop.over { border-color: var(--accent); background: #eef3ff; }
-  .drop b { display: block; font-size: 15px; margin-bottom: 4px; }
-  .drop small { color: var(--muted); }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
-  h3 { font-size: 13px; margin: 14px 0 6px; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
-  .grid .full { grid-column: 1 / -1; }
-  label { display: block; font-size: 11.5px; color: var(--muted); }
-  label .bt { color: #98a2b3; font-size: 10.5px; }
-  input, select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; background: #fff; }
-  input:focus, select:focus { outline: 2px solid #c7d6ff; border-color: var(--accent); }
-  input.bad { border-color: var(--err); background: var(--err-bg); }
-  table.lines { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  table.lines th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; padding: 2px 3px; }
-  table.lines td { padding: 2px 3px; }
-  table.lines input { padding: 4px 5px; font-size: 12.5px; }
-  button { font: inherit; border-radius: 7px; border: 1px solid var(--line); background: #fff; padding: 7px 12px; cursor: pointer; }
-  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
-  button.link { border: none; background: none; color: var(--accent); padding: 2px 4px; }
-  button:disabled { opacity: .5; cursor: default; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .spacer { flex: 1; }
-  .notes { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; }
-  .verdict { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 9px; font-weight: 600; }
-  .verdict.ok { background: var(--ok-bg); color: var(--ok); }
-  .verdict.bad { background: var(--err-bg); color: var(--err); }
-  .verdict .big { font-size: 22px; }
-  .verdict small { display: block; font-weight: 400; color: var(--ink); opacity: .8; }
-  .counts { display: flex; gap: 6px; margin-left: auto; }
-  .pill { white-space: nowrap; font-size: 11.5px; padding: 2px 8px; border-radius: 99px; font-weight: 600; }
-  .pill.error { background: var(--err-bg); color: var(--err); }
-  .pill.warning { background: var(--warn-bg); color: var(--warn); }
-  .pill.information { background: var(--info-bg); color: var(--info); }
-  .msgs { list-style: none; margin: 10px 0 0; padding: 0; }
-  .msgs li { border: 1px solid var(--line); border-left-width: 4px; border-radius: 7px; padding: 8px 10px; margin-bottom: 6px; font-size: 13px; }
-  .msgs li.error { border-left-color: var(--err); }
-  .msgs li.warning { border-left-color: var(--warn); }
-  .msgs li.information { border-left-color: #98a2b3; }
-  .msgs .code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; font-weight: 600; margin-right: 6px; }
-  .msgs .loc { display: block; color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11px; margin-top: 3px; word-break: break-all; }
-  .msgs .fix { font-size: 12px; }
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -4px -16px 12px; padding: 0 12px; }
-  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 10px; color: var(--muted); }
-  .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
-  iframe { width: 100%; height: calc(100vh - 250px); border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-  pre { margin: 0; max-height: calc(100vh - 250px); overflow: auto; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; font-size: 12px; }
-  .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
-  .busy { position: fixed; inset: 0; background: rgba(246,247,249,.6); display: none; align-items: center; justify-content: center; font-weight: 600; }
-  .busy.on { display: flex; }
-  .orig { font-size: 12.5px; margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: var(--info-bg); }
-  .hidden { display: none !important; }
-  @media (max-width: 960px) { main { grid-template-columns: 1fr; height: auto; } iframe, pre { height: 70vh; } }
-</style>
+  <script type="module" crossorigin src="/assets/index-BKHpFQ1c.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-By-Samiu.css">
 </head>
 <body>
 <header>
@@ -86,6 +20,14 @@
         <small>PDF (auch ZUGFeRD/Factur-X), PNG/JPG, CSV, UBL/CII oder beliebiges XML</small>
         <input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.csv,.tsv,.txt,.xml" hidden>
       </div>
+      <div class="engine" role="radiogroup" aria-label="PDF-Leser">
+        <span>PDF lesen mit</span>
+        <label><input type="radio" name="engine" value="auto" checked> Automatisch</label>
+        <label title="Wortpositionen der Textebene: schnell, für PDFs mit echtem Text"><input type="radio" name="engine" value="layout"> Textebene</label>
+        <label title="Docling (Layout-Modell, OCR): für Scans und Bilder"><input type="radio" name="engine" value="docling"> Docling</label>
+        <button id="rerun" type="button" class="link hidden">Erneut einlesen</button>
+      </div>
+      <div id="engineinfo" class="engineinfo"></div>
       <div class="row" style="margin-top:10px">
         <span id="fname" style="color:var(--muted);font-size:12.5px"></span><span class="spacer"></span>
         <button id="blank" class="link">Leeres Formular</button>
@@ -184,193 +126,18 @@
           <button data-tab="pdf">PDF-Vorschau</button>
           <button data-tab="xml">XML</button>
           <button data-tab="report">Prüfbericht</button>
+          <button data-tab="source">Gelesener Text</button>
         </div>
         <div data-pane="msgs"><ul id="msgs" class="msgs"></ul></div>
         <div data-pane="pdf" class="hidden"><iframe id="pdf" title="PDF-Vorschau"></iframe></div>
         <div data-pane="xml" class="hidden"><pre id="xml"></pre></div>
         <div data-pane="report" class="hidden"><iframe id="report" title="Prüfbericht"></iframe></div>
+        <div data-pane="source" class="hidden"><p id="sourcehint" class="hint"></p><pre id="source"></pre></div>
       </div>
     </div>
   </div>
 </main>
 <div class="busy" id="busy">Wird verarbeitet …</div>
 
-<script>
-const $ = s => document.querySelector(s);
-const form = $("#form"), linesEl = $("#lines"), allowEl = $("#allowances");
-let current = null;
-
-// Rule ids / BT numbers in messages -> form fields to highlight
-const BT = { "BT-1":"number","BT-2":"issue_date","BT-3":"type_code","BT-5":"currency","BT-9":"due_date","BT-10":"buyer_reference",
-  "BT-13":"order_reference","BT-20":"payment_terms","BT-22":"note","BT-72":"delivery_date","BT-81":"payment_means","BT-84":"iban",
-  "BT-85":"account_name","BT-11":"project_reference","BT-73":"period_start","BT-74":"period_end","BT-113":"prepaid_amount","BT-86":"bic","BT-120":"exemption_reason","BT-27":"seller.name","BT-31":"seller.vat_id","BT-32":"seller.tax_number",
-  "BT-34":"seller.email","BT-35":"seller.street","BT-37":"seller.city","BT-38":"seller.postcode","BT-40":"seller.country",
-  "BT-41":"seller.contact_name","BT-42":"seller.phone","BT-43":"seller.contact_email","BT-44":"buyer.name","BT-48":"buyer.vat_id",
-  "BT-49":"buyer.email","BT-50":"buyer.street","BT-52":"buyer.city","BT-53":"buyer.postcode","BT-55":"buyer.country" };
-const RULE = { "PEPPOL-EN16931-R010":"buyer.email","PEPPOL-EN16931-R020":"seller.email","BR-DE-15":"buyer_reference",
-  "BR-DE-2":"seller.contact_name","BR-DE-5":"seller.contact_name","BR-DE-6":"seller.phone","BR-DE-7":"seller.contact_email",
-  "BR-DE-3":"seller.city","BR-DE-4":"seller.postcode","BR-DE-8":"buyer.city","BR-DE-9":"buyer.postcode","BR-DE-23-a":"iban",
-  "BR-CO-25":"due_date","BR-S-02":"seller.vat_id","BR-CO-26":"seller.vat_id","BR-61":"iban","BR-DE-16":"seller.vat_id","BR-06":"seller.name","BR-07":"buyer.name","BR-02":"number","BR-03":"issue_date","BR-16":"lines" };
-
-function fieldsFor(m) {
-  const out = new Set();
-  if (RULE[m.code]) out.add(RULE[m.code]);
-  for (const bt of (m.text.match(/BT-\d+/g) || [])) if (BT[bt]) out.add(BT[bt]);
-  return [...out];
-}
-
-// ---- upload
-const drop = $("#drop"), fileIn = $("#file");
-drop.onclick = () => fileIn.click();
-drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") fileIn.click(); };
-drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
-drop.ondragleave = () => drop.classList.remove("over");
-drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); };
-fileIn.onchange = () => fileIn.files[0] && upload(fileIn.files[0]);
-
-async function call(url, opts) {
-  $("#busy").classList.add("on");
-  try {
-    const r = await fetch(url, opts);
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.statusText);
-    return j;
-  } finally { $("#busy").classList.remove("on"); }
-}
-
-async function upload(file) {
-  $("#fname").textContent = file.name;
-  const fd = new FormData(); fd.append("file", file);
-  try { show(await call("/api/upload", { method: "POST", body: fd })); }
-  catch (e) { $("#notes").innerHTML = `<li style="color:var(--err)">${esc(e.message)}</li>`; }
-}
-
-$("#blank").onclick = () => show({ invoice: { currency: "EUR", type_code: "380", payment_means: "58",
-  seller: { country: "DE" }, buyer: { country: "DE" }, lines: [{ quantity: "1", unit: "C62", vat_category: "S", vat_rate: "19" }] },
-  notes: [], validation: null });
-
-form.onsubmit = async e => {
-  e.preventDefault();
-  try { const j = await call("/api/build", { method: "POST", headers: { "Content-Type": "application/json" },
-                                           body: JSON.stringify({ invoice: readForm() }) });
-        j.notes = j.notes.length ? j.notes : (current?.notes || []); j.original_validation = current?.original_validation; show(j); }
-  catch (e) { alertBox(e.message); }
-};
-
-// ---- form <-> JSON
-function setVal(name, v) { const el = form.elements[name]; if (el) el.value = v ?? ""; }
-function fillForm(inv) {
-  for (const k of Object.keys(inv)) if (typeof inv[k] !== "object") setVal(k, inv[k]);
-  for (const p of ["seller", "buyer"]) for (const k of Object.keys(inv[p] || {})) setVal(`${p}.${k}`, inv[p][k]);
-  allowEl.innerHTML = ""; (inv.allowances || []).forEach(addAllowance);
-  linesEl.innerHTML = ""; (inv.lines || []).forEach(addLine);
-  if (!(inv.lines || []).length) addLine({});
-  updateTotals();
-}
-function addLine(l) {
-  const tr = document.createElement("tr");
-  tr.innerHTML = `<td><input data-k="name"></td><td><input data-k="quantity" inputmode="decimal"></td>
-    <td><input data-k="unit" title="UN/ECE Rec 20: C62 Stück, HUR Stunde, DAY Tag, KGM kg, LS pauschal"></td>
-    <td><input data-k="unit_price" inputmode="decimal"></td>
-    <td><select data-k="vat_category"><option>S</option><option>Z</option><option>E</option><option>AE</option><option>K</option><option>G</option><option>O</option></select></td>
-    <td><input data-k="vat_rate" inputmode="decimal"></td><td><button type="button" class="link" title="Entfernen">×</button></td>`;
-  const d = { quantity: "1", unit: "C62", vat_category: "S", vat_rate: "19", ...l };
-  tr.querySelectorAll("[data-k]").forEach(i => i.value = d[i.dataset.k] ?? "");
-  tr.querySelector("button").onclick = () => { tr.remove(); updateTotals(); };
-  tr.oninput = updateTotals;
-  linesEl.appendChild(tr);
-}
-$("#addline").onclick = () => { addLine({}); updateTotals(); };
-function addAllowance(a) {
-  const tr = document.createElement("tr");
-  tr.innerHTML = `<td><select data-k="charge"><option value="">Nachlass</option><option value="true">Zuschlag</option></select></td>
-    <td><input data-k="reason"></td><td><input data-k="amount" inputmode="decimal"></td>
-    <td><select data-k="vat_category"><option>S</option><option>Z</option><option>E</option><option>AE</option><option>K</option><option>G</option><option>O</option></select></td>
-    <td><input data-k="vat_rate" inputmode="decimal"></td><td><button type="button" class="link" title="Entfernen">×</button></td>`;
-  const d = { charge: "", vat_category: "S", vat_rate: "19", ...a };
-  tr.querySelectorAll("[data-k]").forEach(i => i.value = d[i.dataset.k] ?? "");
-  tr.dataset.percent = d.percent || ""; tr.dataset.base = d.base || "";
-  tr.querySelector("button").onclick = () => { tr.remove(); updateTotals(); };
-  tr.oninput = () => { tr.dataset.percent = ""; tr.dataset.base = ""; updateTotals(); };
-  allowEl.appendChild(tr);
-}
-$("#addallow").onclick = () => { addAllowance({}); updateTotals(); };
-function readForm() {
-  const inv = { seller: {}, buyer: {}, lines: [] };
-  for (const el of form.elements) {
-    if (!el.name) continue;
-    const [a, b] = el.name.split(".");
-    if (b) inv[a][b] = el.value.trim(); else inv[a] = el.value.trim();
-  }
-  linesEl.querySelectorAll("tr").forEach(tr => {
-    const l = {}; tr.querySelectorAll("[data-k]").forEach(i => l[i.dataset.k] = i.value.trim()); inv.lines.push(l);
-  });
-  inv.allowances = [];
-  allowEl.querySelectorAll("tr").forEach(tr => {
-    const a = { percent: tr.dataset.percent, base: tr.dataset.base };
-    tr.querySelectorAll("[data-k]").forEach(i => a[i.dataset.k] = i.value.trim()); inv.allowances.push(a);
-  });
-  return inv;
-}
-const n = v => parseFloat(String(v || "0").replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) || 0;
-function updateTotals() {
-  let net = 0, tax = 0;
-  linesEl.querySelectorAll("tr").forEach(tr => {
-    const g = k => tr.querySelector(`[data-k=${k}]`).value;
-    const ln = Math.round(n(g("quantity")) * n(g("unit_price")) * 100) / 100;
-    net += ln; if (g("vat_category") === "S") tax += ln * n(g("vat_rate")) / 100;
-  });
-  allowEl.querySelectorAll("tr").forEach(tr => {
-    const g = k => tr.querySelector(`[data-k=${k}]`).value;
-    const a = Math.abs(n(g("amount"))) * (g("charge") ? 1 : -1);
-    net += a; if (g("vat_category") === "S") tax += a * n(g("vat_rate")) / 100;
-  });
-  const paid = n(form.elements.prepaid_amount.value);
-  const cur = form.elements.currency.value || "EUR";
-  const f = v => v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  $("#totals").textContent = `Netto ${f(net)} · USt ${f(tax)} · Brutto ${f(net + tax)}` + (paid ? ` · Zahlbetrag ${f(net + tax - paid)}` : "") + ` ${cur} (ca.)`;
-}
-
-// ---- results
-function show(j) {
-  current = j;
-  form.classList.remove("hidden");
-  fillForm(j.invoice);
-  $("#notes").innerHTML = (j.notes || []).map(t => `<li>${esc(t)}</li>`).join("");
-  const o = j.original_validation, ob = $("#orig");
-  if (o) {
-    ob.classList.remove("hidden");
-    ob.innerHTML = `<b>Hochgeladenes XML, unverändert geprüft:</b> ${o.accepted ? "✓ angenommen" : "✗ abgelehnt"} · ${esc(o.scenario || "kein Prüfszenario")}
-      · ${o.counts.error} Fehler, ${o.counts.warning} Warnungen${j.id ? ` · <a target="_blank" href="/api/${j.id}/original-report">Bericht</a>` : ""}`;
-  } else ob.classList.add("hidden");
-  form.querySelectorAll(".bad").forEach(e => e.classList.remove("bad"));
-  if (!j.validation) { $("#out").classList.add("hidden"); $("#empty").classList.remove("hidden"); return; }
-  $("#empty").classList.add("hidden"); $("#out").classList.remove("hidden");
-  const v = j.validation, c = v.counts;
-  $("#verdict").className = "verdict " + (v.accepted ? "ok" : "bad");
-  $("#verdict").innerHTML = `<span class="big">${v.accepted ? "✓" : "✗"}</span>
-    <div>${v.accepted ? "Gültige XRechnung" : "Nicht gültig"}<small>${esc(v.recommendation)} · ${esc(v.scenario || "")}</small></div>
-    <div class="counts"><span class="pill error">${c.error} Fehler</span><span class="pill warning">${c.warning} Warnungen</span><span class="pill information">${c.information} Hinweise</span></div>`;
-  $("#msgs").innerHTML = v.messages.length ? v.messages.map(m => {
-    const f = fieldsFor(m);
-    f.forEach(name => { const el = form.elements[name]; if (el && m.level === "error") el.classList.add("bad"); });
-    const fix = f.filter(x => form.elements[x]).map(x => `<button class="link fix" data-f="${x}">→ Feld ${esc(x)}</button>`).join("");
-    return `<li class="${m.level}"><span class="code">${esc(m.code || m.source.toUpperCase())}</span>${esc(m.text.replace(/^\[[^\]]+\]-?\s*/, ""))} ${fix}
-      ${m.location ? `<span class="loc">${esc(m.location)}</span>` : ""}</li>`;
-  }).join("") : `<li class="information">Keine Meldungen.</li>`;
-  $("#msgs").querySelectorAll(".fix").forEach(b => b.onclick = () => { const el = form.elements[b.dataset.f]; el.scrollIntoView({ block: "center" }); el.focus(); });
-  $("#pdf").src = `/api/${j.id}/pdf#view=FitH`;
-  $("#report").src = `/api/${j.id}/report`;
-  $("#dlxml").href = `/api/${j.id}/xml?download=1`; $("#dlpdf").href = `/api/${j.id}/pdf?download=1`; $("#dlrep").href = `/api/${j.id}/report`;
-  fetch(`/api/${j.id}/xml`).then(r => r.text()).then(t => $("#xml").textContent = t);
-}
-
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
-  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
-  document.querySelectorAll("[data-pane]").forEach(p => p.classList.toggle("hidden", p.dataset.pane !== b.dataset.tab));
-});
-function alertBox(t) { $("#notes").innerHTML = `<li style="color:var(--err)">${esc(t)}</li>`; }
-function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-</script>
 </body>
 </html>

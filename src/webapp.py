@@ -1,6 +1,8 @@
-"""Local web UI: upload PDF / image / CSV / XML -> XRechnung 3.0 UBL -> KoSIT validation -> PDF preview.
+"""API + static host for the web UI: upload PDF / image / CSV / XML -> XRechnung 3.0 UBL -> KoSIT validation -> PDF.
 
+The frontend is the Vite app in web/ (built into src/static).
 Run:  uv run src/webapp.py            (opens http://127.0.0.1:8765)
+Dev:  cd web && npm run dev           (Vite on :5173, /api proxied here)
 Everything stays on this machine; uploads are kept in memory only for the session.
 """
 from __future__ import annotations
@@ -18,8 +20,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
+from einvoice.ingest import ENGINES, docling_available
 from einvoice.model import Invoice
 from einvoice.pipeline import Outcome, build, process
 
@@ -55,16 +59,23 @@ async def upload(request: Request):
     f = form.get("file")
     if f is None or not getattr(f, "filename", ""):
         return JSONResponse({"error": "No file uploaded."}, 400)
+    engine = str(form.get("engine") or "auto")
+    if engine not in ENGINES:
+        return JSONResponse({"error": f"engine must be one of {ENGINES}"}, 400)
     data = await f.read()
     suffix = Path(f.filename).suffix.lower()
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / f"upload{suffix}"
         p.write_bytes(data)
         try:
-            o = await _run(process, p)
+            o = await _run(process, p, engine)
         except Exception as e:  # surface parse problems to the UI instead of a 500
             return JSONResponse({"error": f"{type(e).__name__}: {e}"}, 422)
     return JSONResponse({"filename": f.filename, **_keep(o)})
+
+
+async def engines(_: Request):
+    return JSONResponse({"docling": docling_available()})
 
 
 async def rebuild(request: Request):
@@ -108,7 +119,9 @@ app = Starlette(routes=[
     Route("/", index),
     Route("/api/upload", upload, methods=["POST"]),
     Route("/api/build", rebuild, methods=["POST"]),
+    Route("/api/engines", engines),
     Route("/api/{rid}/{what}", artifact),
+    Mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets"),
 ])
 
 
