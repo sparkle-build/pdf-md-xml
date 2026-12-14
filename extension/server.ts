@@ -28,9 +28,19 @@ const validator = () => (validatorP ??= nodeValidator(
   { saxon: require("saxon-js"), validateXML: require("xmllint-wasm").validateXML }, path.join(APP, "kosit")));
 // pdf.js is an ES module: load it with a real dynamic import (esbuild would turn import() into require()).
 const importEsm = new Function("u", "return import(u)") as (u: string) => Promise<unknown>;
+// Claude Desktop runs extensions in an Electron utility process (process.versions.electron, process.type "utility"),
+// which pdf.js does not treat as Node: it then wants a web worker. Handing it the worker module on the main thread
+// (globalThis.pdfjsWorker, pdf.js's own hook) works in both environments.
 let pdfjsP: Promise<unknown> | null = null;
-const deps = async () => nodeDeps(await (pdfjsP ??= importEsm(
-  pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href)));
+const esm = (p: string) => importEsm(pathToFileURL(require.resolve(p)).href);
+const loadPdfjs = async () => {
+  const g = globalThis as { pdfjsWorker?: unknown };
+  g.pdfjsWorker ??= await esm("pdfjs-dist/legacy/build/pdf.worker.mjs");
+  const pdfjs = (await esm("pdfjs-dist/legacy/build/pdf.mjs")) as { GlobalWorkerOptions: { workerSrc: string } };
+  pdfjs.GlobalWorkerOptions.workerSrc ||= pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs")).href;
+  return pdfjs;
+};
+const deps = async () => nodeDeps(await (pdfjsP ??= loadPdfjs()));
 
 const expand = (p: string) => path.resolve(p.replace(/^~(?=$|[\\/])/, os.homedir()));
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });

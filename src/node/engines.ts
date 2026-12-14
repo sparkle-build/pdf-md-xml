@@ -17,6 +17,6 @@ export function nodeValidator(mods: { saxon: unknown; validateXML: unknown }, ko
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function nodeDeps(pdfjs: any): Deps {
   return {
-    openPdf: (bytes) => pdfjs.getDocument({ data: bytes, disableFontFace: true, verbosity: 0 }).promise as Promise<PdfDoc>,
+    openPdf: (bytes) => pdfjs.getDocument({ data: bytes, disableFontFace: true, isOffscreenCanvasSupported: false, useWorkerFetch: false, verbosity: 0 }).promise as Promise<PdfDoc>,
   };
 }
