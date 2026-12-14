@@ -18,6 +18,8 @@ class Outcome:
     pdf: bytes
     notes: list[str] = field(default_factory=list)
     original_validation: Result | None = None  # the uploaded XML checked as-is, when it was UBL/CII
+    engine: str = ""          # layout | docling | pypdf | xml | csv
+    source_text: str = ""     # what the engine read (Docling Markdown, text-layer rows)
 
     def as_dict(self) -> dict:
         return {
@@ -25,6 +27,8 @@ class Outcome:
             "notes": self.notes,
             "validation": self.validation.as_dict(),
             "original_validation": self.original_validation.as_dict() if self.original_validation else None,
+            "engine": self.engine,
+            "source_text": self.source_text,
         }
 
 
@@ -56,8 +60,9 @@ def build(inv: Invoice, notes: list[str] | None = None, original: Result | None 
     return Outcome(inv, xml, res, pdf, notes, original)
 
 
-def process(path: Path) -> Outcome:
-    inv, notes, original_xml = ingest(path)
+def process(path: Path, engine: str = "auto") -> Outcome:
+    extra: dict = {}
+    inv, notes, original_xml = ingest(path, engine, extra)
     original = validator().validate(original_xml, reference=path.name) if original_xml else None
     if original_xml:
         from lxml import etree
@@ -72,7 +77,10 @@ def process(path: Path) -> Outcome:
         notes.append("Uploaded XML checked as received: "
                      + ("accepted." if original.accepted else f"{len(original.errors)} error(s).")
                      + " The XRechnung UBL below is regenerated from its data.")
-    return build(inv, notes, original)
+    out = build(inv, notes, original)
+    out.engine = extra.get("engine") or ("xml" if original_xml else path.suffix.lower().lstrip("."))
+    out.source_text = extra.get("text", "")
+    return out
 
 
 def _safe(s: str) -> str:

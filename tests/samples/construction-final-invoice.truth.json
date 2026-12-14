@@ -1,0 +1,96 @@
+{
+ "number": "SR-2026/017",
+ "issue_date": "2026-12-01",
+ "due_date": "",
+ "delivery_date": "",
+ "type_code": "877",
+ "currency": "EUR",
+ "buyer_reference": "",
+ "order_reference": "",
+ "note": "Bauvorhaben: Neubau Carport Bauhof",
+ "payment_terms": "Zahlung innerhalb 14 Tagen ohne Abzug",
+ "payment_means": "58",
+ "iban": "DE02120300000000202051",
+ "bic": "BYLADEM1001",
+ "account_name": "",
+ "exemption_reason": "",
+ "period_start": "2026-10-01",
+ "period_end": "2026-11-30",
+ "project_reference": "P-4711",
+ "prepaid_amount": "3570.00",
+ "seller": {
+  "name": "Holzbau Beispiel GmbH",
+  "street": "Werkstraße 4",
+  "city": "Holzhausen",
+  "postcode": "98765",
+  "country": "DE",
+  "vat_id": "DE999999999",
+  "tax_number": "123/456/78901",
+  "email": "",
+  "contact_name": "Petra Probe",
+  "phone": "0123/45678",
+  "contact_email": ""
+ },
+ "buyer": {
+  "name": "Gemeinde Musterdorf Bauamt",
+  "street": "Rathausplatz 1",
+  "city": "Musterdorf",
+  "postcode": "11111",
+  "country": "DE",
+  "vat_id": "",
+  "tax_number": "",
+  "email": "",
+  "contact_name": "",
+  "phone": "",
+  "contact_email": ""
+ },
+ "lines": [
+  {
+   "name": "Pauschalpreis Baustelleneinrichtung",
+   "quantity": "1",
+   "unit": "LS",
+   "unit_price": "1250.00",
+   "vat_category": "S",
+   "vat_rate": "19.00",
+   "description": ""
+  },
+  {
+   "name": "Holzkonstruktion Carport inkl. Montage und Befestigungsmittel",
+   "quantity": "18.5",
+   "unit": "MTK",
+   "unit_price": "212.40",
+   "vat_category": "S",
+   "vat_rate": "19.00",
+   "description": ""
+  },
+  {
+   "name": "Zimmerer Stundenlohn",
+   "quantity": "12",
+   "unit": "HUR",
+   "unit_price": "58.50",
+   "vat_category": "S",
+   "vat_rate": "19.00",
+   "description": ""
+  },
+  {
+   "name": "Wegfall Rinnenheizung",
+   "quantity": "1",
+   "unit": "LS",
+   "unit_price": "-340.00",
+   "vat_category": "S",
+   "vat_rate": "19.00",
+   "description": ""
+  }
+ ],
+ "allowances": [
+  {
+   "reason": "3 % Nachlass von 5.541,40",
+   "amount": "166.24",
+   "percent": "3",
+   "base": "5541.40",
+   "vat_category": "S",
+   "vat_rate": "19.00",
+   "charge": ""
+  }
+ ]
+}

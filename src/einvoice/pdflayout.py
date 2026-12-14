@@ -86,6 +86,17 @@ def read_rows(path: Path) -> list[Row]:
     return rows
 
 
+def layout_text(path: Path) -> str:
+    """The rows as the reader sees them (segments separated by ' | '), for display."""
+    out, page = [], -1
+    for r in read_rows(path):
+        if r.page != page:
+            page = r.page
+            out.append(f"\n--- page {page + 1} ---")
+        out.append(" | ".join(t for _, t in r.segments()))
+    return "\n".join(out).strip()
+
+
 def has_text_layer(path: Path) -> bool:
     try:
         rows = read_rows(path)

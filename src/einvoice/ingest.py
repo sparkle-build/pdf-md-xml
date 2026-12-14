@@ -412,12 +412,20 @@ def embedded_xml(pdf: bytes) -> tuple[str, bytes] | None:
     return None
 
 
-def pdf_text(path: Path) -> tuple[str, str]:
+def docling_available() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("docling") is not None
+
+
+def pdf_text(path: Path, require_docling: bool = False) -> tuple[str, str]:
     """Docling Markdown when installed (layout + tables, OCR), else pypdf's plain text."""
     try:
         from docling.document_converter import DocumentConverter
     except ImportError:
         DocumentConverter = None
+        if require_docling:
+            raise RuntimeError("Docling is not installed in this environment (uv sync installs it).")
     if DocumentConverter is not None:
         global _converter
         if _converter is None:
@@ -434,7 +442,16 @@ _converter = None
 
 
 # ---------------------------------------------------------------------------- entry
-def ingest(path: Path) -> tuple[Invoice, list[str], bytes | None]:
+ENGINES = ("auto", "layout", "docling")
+
+
+def ingest(path: Path, engine: str = "auto", extra: dict | None = None) -> tuple[Invoice, list[str], bytes | None]:
+    """engine: "auto" (embedded XML, else text layer, else Docling), "layout" (text layer only) or
+    "docling" (Docling Markdown even when the PDF has a text layer). `extra` receives the engine used and
+    the text it read (Markdown for Docling), for display."""
+    extra = extra if extra is not None else {}
+    if engine not in ENGINES:
+        raise ValueError(f"engine must be one of {ENGINES}")
     suffix = path.suffix.lower()
     data = path.read_bytes()
     if suffix == ".xml" or data.lstrip()[:5] == b"<?xml":
@@ -455,14 +472,16 @@ def ingest(path: Path) -> tuple[Invoice, list[str], bytes | None]:
             name, xml = att
             inv = read_invoice_xml(etree.fromstring(xml))
             return inv, [f"Used the e-invoice XML embedded in the PDF ({name})."], xml
-    if suffix == ".pdf":
-        from .pdflayout import from_layout, has_text_layer
+    if suffix == ".pdf" and engine != "docling":
+        from .pdflayout import from_layout, has_text_layer, layout_text
 
-        if has_text_layer(path):
+        if engine == "layout" or has_text_layer(path):
             inv, notes = from_layout(path)
-            return inv, notes + ["Fields were read from the PDF's text: review them before exporting."], None
+            extra.update(engine="layout", text=layout_text(path))
+            return inv, notes + ["Fields were read from the PDF's text layer: review them before exporting."], None
     if suffix in (".pdf", ".png", ".jpg", ".jpeg"):
-        text, engine = pdf_text(path)
+        text, used = pdf_text(path, require_docling=engine == "docling")
+        extra.update(engine="docling" if used == "Docling" else "pypdf", text=text)
         inv, notes = from_text(text)
-        return inv, [f"Extracted text with {engine}."] + notes, None
+        return inv, [f"Extracted text with {used}."] + notes, None
     raise ValueError(f"Unsupported file type {suffix or '(none)'}: use PDF, PNG/JPG, CSV or XML.")
