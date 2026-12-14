@@ -12,7 +12,7 @@
     "pack:skill": "node scripts/pack-skill.mjs",
     "release:assets": "npm run pack:extension && npm run pack:skill && npm run pack:plugin",
     "pack:plugin": "node scripts/pack-plugin.mjs claude",
-    "publish:plugin": "npm run pack:extension && node scripts/pack-plugin.mjs claude --publish"
+    "publish:plugin": "npm run pack:extension && node scripts/pack-plugin.mjs claude"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "^2.1.2",

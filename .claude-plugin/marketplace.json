@@ -8,7 +8,7 @@
       "name": "xrechnung",
       "displayName": "XRechnung Validator",
       "description": "Convert invoices to XRechnung 3.0 and validate them with the official KoSIT validator, locally. /xrechnung skill + MCP server.",
-      "source": { "source": "github", "repo": "sparkle-build/pdf-md-xml", "ref": "claude-plugin" },
+      "source": "./plugins/claude",
       "category": "productivity",
       "tags": ["xrechnung", "e-invoice", "kosit", "zugferd", "invoice"]
     }

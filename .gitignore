@@ -2,3 +2,4 @@ node_modules/
 *.mcpb
 .DS_Store
 build/
+!plugins/*/*.mcpb
